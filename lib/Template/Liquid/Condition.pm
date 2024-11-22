@@ -24,8 +24,12 @@ sub new {
         if !defined $args->{'parent'};
     my ($lval, $condition, $rval)
         = ((defined $args->{'attrs'} ? $args->{'attrs'} : '')
-        =~ m[("[^"]+"|'[^']+'|(?:eq|==|ne|!=|lt|<|gt|>|contains|&&|\|\|)|(?:[\w.]+))]go
+        =~ m[("[^"]+"|'[^']+'|(?:eq\s+|==|ne\s+|!=|lt\s+|<|gt\s+|>|contains|&&|\|\|)|(?:[\w.]+))]go
         );
+
+    if($condition) {
+        $condition =~ s/\s+$//;
+      }
     if (defined $lval) {
         if (!defined $rval && !defined $condition) {
             return
@@ -84,6 +88,7 @@ sub eq {
     my $_r = $s->{template}{context}->get($r);
     $l = $_l if defined $_l;
     $r = $_r if defined $_r;
+    $r = "" if !defined $r; # hack to match blank strings properly
     return _equal($l, $r);
 }
 
@@ -92,9 +97,12 @@ sub _equal {    # XXX - Pray we don't have a recursive data structure...
     my $ref_l = ref $l;
     return !1 if $ref_l ne ref $r;
     if (!$ref_l) {
+        if(!defined $l or !defined $r) {
+          return !1;
+        }
         return
               !!(grep {defined} $l, $r)
-            ? (grep {m[\D]o} $l, $r)
+            ? (grep {m[\D]o || m[^$]} $l, $r)
                 ? $l eq $r
                 : $l == $r
             : !1;
@@ -149,10 +157,14 @@ sub contains {
     my $_r = $s->{template}{context}->get($r);
     $l = $_l if defined $_l;
     $r = $_r if defined $_r;
-    $r = quotemeta $r;
     return if defined $r && !defined $l;
     return defined($l->{$r})       ? 1 : !1 if ref $l eq 'HASH';
-    return (grep { $_ eq $r } @$l) ? 1 : !1 if ref $l eq 'ARRAY';
+    if (ref $l eq 'ARRAY') {
+      for my $i (0 .. $#$l) {
+        return 1 if $l->[$i] eq $r;
+      }
+      return !1;
+    }
     return $l =~ qr[${r}]          ? 1 : !1;
 }
 
