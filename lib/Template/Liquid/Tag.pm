@@ -82,7 +82,8 @@ would find C<x in (1..10)> in the C<attrs> value.
 
 =item C<parent>
 
-The direct parent of this new node.
+The direct parent of this new node. Read what you need from it while you are
+being built; the tags in this distribution do not keep it.
 
 =item C<markup>
 
@@ -102,10 +103,15 @@ A quick link back to the top level template object.
 
 =back
 
-Your object should at least contain the C<parent> and C<template> values handed
-to you in C<$args>. For completeness, you should also include a C<name>
-(defined any way you want) and the C<$markup> and C<tag_name> from the C<$args>
-variable.
+Your object should at least contain the C<template> value handed to you in
+C<$args>. For completeness, you should also include a C<name> (defined any way
+you want) and the C<$markup> and C<tag_name> from the C<$args> variable.
+
+The template owns the tree your tag becomes part of, so once your constructor
+returns, the C<template> link in your object is weakened for you, as is a
+C<parent> link if you kept one. Keeping C<parent> is rarely worth it: every
+link back into the middle of the tree is a reference that a serializer has to
+resolve when a parsed template is copied or cached.
 
 Enough jibba jabba... the next few sections show actual code...
 
@@ -122,7 +128,6 @@ Enough jibba jabba... the next few sections show actual code...
                           max      => $args->{'attrs'},
                           name     => 'rand-' . $args->{'attrs'},
                           tag_name => $args->{'tag_name'},
-                          parent   => $args->{'parent'},
                           template => $args->{'template'},
                           markup   => $args->{'markup'}
         }, $class;
@@ -173,7 +178,6 @@ Here's an example...
         my $s = bless {odds     => $args->{'attrs'},
                        name     => 'Rand-' . $args->{'attrs'},
                        tag_name => $args->{'tag_name'},
-                       parent   => $args->{'parent'},
                        template => $args->{'template'},
                        markup   => $args->{'markup'},
                        end_tag  => 'end' . $args->{'tag_name'}

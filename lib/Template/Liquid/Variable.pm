@@ -4,6 +4,7 @@ use strict;
 use warnings;
 use base 'Template::Liquid::Document';
 use Template::Liquid::Error;
+use Scalar::Util ();
 
 sub new {
     my ($class, $args) = @_;
@@ -27,7 +28,10 @@ sub new {
                    fatal   => 1
         }
         if !defined $args->{'variable'};
-    return bless $args, $class;
+    my $s = bless $args, $class;
+    delete $s->{parent};
+    Scalar::Util::weaken($s->{template});
+    return $s;
 }
 
 sub render {

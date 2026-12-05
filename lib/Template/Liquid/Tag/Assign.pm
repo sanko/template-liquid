@@ -47,6 +47,7 @@ sub new {
             push @{$args->{'filters'}}, [$filter, \@f_args];
         }
     }
+    delete $args->{'parent'};    # nothing reads it; see Template::Liquid::Tag
     return bless $args, $class;
 }
 

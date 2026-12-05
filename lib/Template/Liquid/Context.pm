@@ -8,10 +8,14 @@ use Scalar::Util;
 
 sub new {
     my ($class, %args) = @_;
-    return bless {scopes   => [$args{assigns}],
-                  template => $args{template},    # Required
-                  errors   => []
+    my $s = bless {scopes   => [$args{assigns}],
+                   template => $args{template},    # Required
+                   errors   => []
     }, $class;
+
+    # The template holds its context; the link back is weak.
+    Scalar::Util::weaken($s->{template});
+    return $s;
 }
 
 sub push {

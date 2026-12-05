@@ -40,7 +40,6 @@ sub new {
                    blocks   => [],
                    tag_name => $args->{'tag_name'},
                    template => $args->{'template'},
-                   parent   => $args->{'parent'},
                    markup   => $args->{'markup'},
                    value    => $args->{'attrs'},
                    first_block     => 0,

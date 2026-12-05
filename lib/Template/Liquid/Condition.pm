@@ -4,9 +4,18 @@ require Template::Liquid::Error;
 use base 'Template::Liquid::Block';
 use strict;
 use warnings;
+use Scalar::Util ();
 
 # Makes life easy
 use overload 'bool' => \&is_true, fallback => 1;
+
+# A condition is owned by its block. It reaches the context through the
+# template, held weakly so it cannot keep the template alive.
+sub _weaken_template {
+    my ($s) = @_;
+    Scalar::Util::weaken($s->{template});
+    return $s;
+}
 
 sub new {
     my ($class, $args) = @_;
@@ -29,12 +38,13 @@ sub new {
     if (defined $lval) {
         if (!defined $rval && !defined $condition) {
             return
-                bless {lvalue    => $lval,
-                       condition => undef,
-                       rvalue    => undef,
-                       template  => $args->{'template'},
-                       parent    => $args->{'parent'}
-                }, $class;
+                _weaken_template(bless {lvalue    => $lval,
+                                        condition => undef,
+                                        rvalue    => undef,
+                                        template  => $args->{'template'}
+                                 },
+                                 $class
+                );
         }
         elsif ($condition =~ m[^(?:eq|==|ne|!=|lt|<|gt|>|contains|&&|\|\|)$]o)
         {   $condition = 'eq'   if $condition eq '==';
@@ -46,12 +56,13 @@ sub new {
             $condition = '_or'  if $condition eq '||';
             $condition = '_or'  if $condition eq 'or';
             return
-                bless {lvalue    => $lval,
-                       condition => $condition,
-                       rvalue    => $rval,
-                       template  => $args->{'template'},
-                       parent    => $args->{'parent'}
-                }, $class;
+                _weaken_template(bless {lvalue    => $lval,
+                                        condition => $condition,
+                                        rvalue    => $rval,
+                                        template  => $args->{'template'}
+                                 },
+                                 $class
+                );
         }
         else {
             ...;

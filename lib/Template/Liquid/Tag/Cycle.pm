@@ -64,7 +64,6 @@ sub new {
                     tag_name => $args->{'tag_name'},
                     list     => \@list,
                     template => $args->{'template'},
-                    parent   => $args->{'parent'},
                     markup   => $args->{'markup'},
                     position => 0
         }, $class;

@@ -42,7 +42,6 @@ sub new {
                    variable_name => $1,
                    end_tag       => 'end' . $args->{'tag_name'},
                    template      => $args->{'template'},
-                   parent        => $args->{'parent'},
                    markup        => $args->{'markup'},
     }, $class;
     return $s;

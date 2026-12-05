@@ -4,6 +4,7 @@ require Template::Liquid::Error;
 use base 'Template::Liquid::Document';
 use strict;
 use warnings;
+use Scalar::Util ();
 
 sub new {
     my ($class, $args) = @_;
@@ -30,8 +31,8 @@ sub new {
                    conditions => undef,
                    nodelist   => [],
                    template   => $args->{'template'},
-                   parent     => $args->{'parent'},
     }, $class;
+    Scalar::Util::weaken($s->{template});
     $s->{'conditions'} = (
         $args->{'tag_name'} eq 'else' ? [1] : sub {    # Oh, what a mess...
             my @conditions
@@ -46,19 +47,20 @@ sub new {
                     (
                     $x
                         =~ m/(?:\b(and|or)\b)(?![^"]*"(?:[^"]*"[^"]*")*[^"]*$)/o
-                    ? bless({template  => $args->{'template'},
-                             parent    => $s,
-                             condition => $x,
-                             lvalue    => pop @equality,
-                             rvalue    =>
-                                 Template::Liquid::Condition->new(
+                    ? Template::Liquid::Condition::_weaken_template(
+                               bless({template  => $args->{'template'},
+                                      condition => $x,
+                                      lvalue    => pop @equality,
+                                      rvalue    =>
+                                          Template::Liquid::Condition->new(
                                           {template => $args->{'template'},
                                            parent   => $s,
                                            attrs    => shift @conditions
                                           }
-                                 )
-                            },
-                            'Template::Liquid::Condition'
+                                          )
+                                     },
+                                     'Template::Liquid::Condition'
+                               )
                         )
                     : Template::Liquid::Condition->new(
                                           {attrs    => $x,

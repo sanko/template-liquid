@@ -59,7 +59,6 @@ sub new {
                     tag_name => $args->{'tag_name'},
                     add      => $class->_direction(),
                     template => $args->{'template'},
-                    parent   => $args->{'parent'},
                     markup   => $args->{'markup'},
                     value    => $class->_initial()
         }, $class;

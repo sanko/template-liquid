@@ -33,7 +33,6 @@ sub new {
                    tag_name => $args->{'tag_name'},
                    end_tag  => 'end' . $args->{'tag_name'},
                    template => $args->{'template'},
-                   parent   => $args->{'parent'},
                    markup   => $args->{'markup'}
     }, $class;
     return $s;

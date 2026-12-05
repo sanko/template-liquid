@@ -33,7 +33,6 @@ sub new {
                    nodelist => [],
                    tag_name => $args->{'tag_name'},
                    template => $args->{'template'},
-                   parent   => $args->{'parent'},
                    markup   => $args->{'markup'}
     }, $class;
     return $s;

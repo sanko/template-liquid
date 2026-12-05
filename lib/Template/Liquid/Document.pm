@@ -4,6 +4,7 @@ use strict;
 use warnings;
 use Template::Liquid::Variable;
 use Template::Liquid::Utility;
+use Scalar::Util ();
 #
 sub new {
     my ($class, $args) = @_;
@@ -13,10 +14,11 @@ sub new {
                                    fatal    => 1
         }
         if !defined $args->{'template'};
-    return
-        bless {template => $args->{'template'},
-               parent   => $args->{'template'}
-        }, $class;
+    my $s = bless {template => $args->{'template'}}, $class;
+
+    # The template owns its document, so the link back to it is weak.
+    Scalar::Util::weaken($s->{template});
+    return $s;
 }
 
 sub parse {
@@ -38,6 +40,19 @@ NODE: while (defined(my $token = shift @{$tokens})) {
                                     attrs    => $attrs
                                    }
                 );
+
+                # A node is owned by its parent's nodelist, and the tree by
+                # the template: a tag's links back up must not keep either
+                # alive. Done here because every tag is made here, whoever
+                # wrote its constructor. The tags in this dist keep no
+                # parent; one written elsewhere may.
+                if (Scalar::Util::reftype($_tag) eq 'HASH') {
+                    for my $link (qw[template parent]) {
+                        Scalar::Util::weaken($_tag->{$link})
+                            if ref $_tag->{$link}
+                            && !Scalar::Util::isweak($_tag->{$link});
+                    }
+                }
                 push @{$s->{'nodelist'}}, $_tag;
                 if ($_tag->conditional_tag) {
                     push @{$_tag->{'blocks'}},
