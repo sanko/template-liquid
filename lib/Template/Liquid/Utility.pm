@@ -44,6 +44,86 @@ our $VarMatch = qr[^${Template::Liquid::Utility::VariableStart} # {{
                     ${Template::Liquid::Utility::VariableEnd}   # }}
                 $]sox;
 
+# What $TagMatch and $VarMatch capture from a token, or undef where they do
+# not match, in linear time. Both are ^Start(.+?)End$, and the \s* at the
+# inner edge of each end made them backtrack across whitespace in a tag.
+#
+# The end must close the token: "-%}" and any whitespace, or "%}" and at most
+# a final newline (what $ allows), or "}}" with an optional "-" before it and
+# any whitespace after. The lazy body ends at the first position from which
+# only whitespace stands before that close. The opening's trailing \s* takes
+# all the whitespace, and gives some back only when the body would otherwise
+# be empty, as in "{% %}".
+sub match_tag {
+    my $t = shift;
+    return if index($t, '{%') < 0;
+    my $len = length $t;
+    my $end = _trim_end($t);
+    my @close;
+    push @close, $end - 3
+        if $end >= 3 && substr($t, $end - 3, 3) eq '-%}';
+    push @close, $len - 2 if $len >= 2 && substr($t, -2) eq '%}';
+    push @close, $len - 3 if $len >= 3 && substr($t, -3) eq "%}\n";
+    return if !@close;
+    my @heads;
+    my $lead = _space_from($t, 0);
+    push @heads, $lead + 3 if substr($t, $lead, 3) eq '{%-';
+    push @heads, 2         if substr($t, 0,     2) eq '{%';
+    return _match_body($t, \@heads,
+                       [map { [_space_back($t, $_), $_] } @close]);
+}
+
+sub match_var {
+    my $t = shift;
+    return if index($t, '{{') < 0;
+    my $end = _trim_end($t);
+    return if $end < 2 || substr($t, $end - 2, 2) ne '}}';
+    my $k = $end - 2;
+    my $c = $k >= 1 && substr($t, $k - 1, 1) eq '-' ? $k - 1 : $k;
+    my @heads;
+    my $lead = _space_from($t, 0);
+    push @heads, $lead + 3 if substr($t, $lead, 3) eq '{{-';
+
+    if (substr($t, 0, 2) eq '{{') {
+        push @heads, 3 if substr($t, 2, 1) eq '-';
+        push @heads, 2;
+    }
+    return _match_body($t, \@heads, [[_space_back($t, $c), $k]]);
+}
+
+# For each opening in turn, and each split of its whitespace from the most,
+# the body runs to the earliest close [from, at] it can reach with at least
+# one character.
+sub _match_body {
+    my ($t, $heads, $closes) = @_;
+    for my $m (@$heads) {
+        for (my $h = _space_from($t, $m); $h >= $m; $h--) {
+            my $e;
+            for my $close (@$closes) {
+                my ($from, $at) = @$close;
+                my $here = $from > $h + 1 ? $from : $h + 1;
+                $e = $here if $here <= $at && (!defined $e || $here < $e);
+            }
+            return substr($t, $h, $e - $h) if defined $e;
+        }
+    }
+    return;
+}
+
+sub _space_from {
+    my ($t, $at) = @_;
+    pos($t) = $at;
+    $t =~ m[\G\s*]gc;
+    return pos($t);
+}
+
+sub _space_back {
+    my ($t, $at) = @_;
+    $at-- while $at > 0 && substr($t, $at - 1, 1) =~ m[\s];
+    return $at;
+}
+sub _trim_end { _space_back($_[0], length $_[0]) }
+
 # Splits a template into text, {% tag %} and {{ variable }} tokens. It returns
 # exactly what this split did, in linear time:
 #

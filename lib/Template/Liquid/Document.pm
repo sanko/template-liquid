@@ -25,8 +25,13 @@ sub parse {
     my $s     = ref $class ? $class : $class->new($args);
     my %_tags = $s->{template}->tags;
 NODE: while (defined(my $token = shift @{$tokens})) {
-        if ($token =~ $Template::Liquid::Utility::TagMatch) {
-            my ($tag, $attrs) = (split ' ', $1, 2);
+        my $tag_markup = Template::Liquid::Utility::match_tag($token);
+        my $var_markup
+            = defined $tag_markup
+            ? undef
+            : Template::Liquid::Utility::match_var($token);
+        if (defined $tag_markup) {
+            my ($tag, $attrs) = (split ' ', $tag_markup, 2);
             my $package = $_tags{$tag};
             my $call    = $package ? $package->can('new') : ();
             if (defined $call) {
@@ -81,8 +86,8 @@ NODE: while (defined(my $token = shift @{$tokens})) {
                 };
             }
         }
-        elsif ($token =~ $Template::Liquid::Utility::VarMatch) {
-            my ($variable, $filters) = split qr[\s*\|\s*]o, $1, 2;
+        elsif (defined $var_markup) {
+            my ($variable, $filters) = split qr[\s*\|\s*]o, $var_markup, 2;
             my @filters;
             for my $filter (split $Template::Liquid::Utility::FilterSeparator,
                             $filters || '') {
