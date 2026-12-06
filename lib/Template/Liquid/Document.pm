@@ -23,7 +23,7 @@ sub parse {
     my ($class, $args, $tokens);
     (scalar @_ == 3 ? ($class, $args, $tokens) : ($class, $tokens)) = @_;
     my $s     = ref $class ? $class : $class->new($args);
-    my %_tags = $s->{template}->tags;
+    my $_tags = _tags($s->{template});
 NODE: while (defined(my $token = shift @{$tokens})) {
         my $tag_markup = Template::Liquid::Utility::match_tag($token);
         my $var_markup
@@ -32,7 +32,7 @@ NODE: while (defined(my $token = shift @{$tokens})) {
             : Template::Liquid::Utility::match_var($token);
         if (defined $tag_markup) {
             my ($tag, $attrs) = (split ' ', $tag_markup, 2);
-            my $package = $_tags{$tag};
+            my $package = $_tags->{$tag};
             my $call    = $package ? $package->can('new') : ();
             if (defined $call) {
                 my $_tag = $call->($package,
@@ -116,16 +116,32 @@ NODE: while (defined(my $token = shift @{$tokens})) {
         else {
             push @{$s->{'nodelist'}}, $token;
         }
-        {    # Move the cursor
-            my $x  = ($token =~ m[(\n)]g);
-            my $nl = $token =~ tr/\n//;
-            $s->{template}{line} += $nl;
-            $s->{template}{column} = $nl
-                ? rindex $token, "\n"
-                : $s->{template}{column} + length $token;
-        }
+        $s->_move_cursor($token);
     }
     return $s;
+}
+
+# Keeps the template's line and column, for error messages, past $token.
+sub _move_cursor {
+    my ($s, $token) = @_;
+    my $at = rindex $token, "\n";
+    if ($at < 0) {
+        $s->{template}{column} += length $token;
+        return;
+    }
+    $s->{template}{line} += $token =~ tr/\n//;
+    $s->{template}{column} = $at;
+}
+
+# The registered tags, read in place rather than copied for every block,
+# unless tags() has been overridden or redefined.
+my $stock_tags = \&Template::Liquid::tags;
+
+sub _tags {
+    my $template = shift;
+    return $template->can('tags') == $stock_tags
+        ? \%Template::Liquid::tags
+        : {$template->tags};
 }
 
 sub render {
