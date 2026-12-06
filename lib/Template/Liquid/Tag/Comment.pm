@@ -28,7 +28,7 @@ sub new {
                        fatal   => 1
         };
     }
-    my $s = bless {name     => '#-' . $1,
+    my $s = bless {name     => '#-' . $args->{'tag_name'},
                    nodelist => [],
                    tag_name => $args->{'tag_name'},
                    end_tag  => 'end' . $args->{'tag_name'},
