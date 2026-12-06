@@ -13,8 +13,7 @@ our $VariableSignature          = qr{\(?[\w\-\.\[\]]\)?}o;
 my $VariableSegment = qr[[\w\-]\??]ox;
 our $VariableStart = qr[(?:\s*\{\{-\s*|\{\{-?\s*)]o;
 our $VariableEnd   = qr[(?:\s*-?}}\s*?|\s*}})]o;
-my $VariableIncompleteEnd = qr[(?:\s*-}}?\s*|}})];
-my $QuotedString          = qr/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/o;
+my $QuotedString = qr/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/o;
 our $QuotedFragment = qr/${QuotedString}|(?:[^\s,\|'"]|${QuotedString})+/o;
 my $StrictQuotedFragment = qr/"[^"]+"|'[^']+'|[^\s,\|,\:,\,]+/o;
 my $FirstFilterArgument
@@ -25,10 +24,6 @@ my $SpacelessFilter
     = qr/${FilterSeparator}(?:${StrictQuotedFragment})(?:${FirstFilterArgument}(?:${OtherFilterArgument})*)?/o;
 our $Expression    = qr/(?:${QuotedFragment}(?:${SpacelessFilter})*)/o;
 our $TagAttributes = qr[(\w+)(?:\s*\:\s*(${QuotedFragment}))?]o;
-my $AnyStartingTag = qr[\{\{|\{\%]o;
-my $PartialTemplateParser
-    = qr[${TagStart}.+?${TagEnd}|${VariableStart}.+?${VariableIncompleteEnd}]os;
-my $TemplateParser = qr[(${PartialTemplateParser}|${AnyStartingTag})]os;
 our $VariableParser
     = qr[${VariableStart}([\w\.]+)(?:\s*\|\s*(.+)\s*)?${VariableEnd}$]so;
 our $VariableFilterArgumentParser = qr[
@@ -49,8 +44,122 @@ our $VarMatch = qr[^${Template::Liquid::Utility::VariableStart} # {{
                     ${Template::Liquid::Utility::VariableEnd}   # }}
                 $]sox;
 
+# Splits a template into text, {% tag %} and {{ variable }} tokens. It returns
+# exactly what this split did, in linear time:
+#
+#   split qr[(${TagStart}.+?${TagEnd}
+#            |${VariableStart}.+?(?:\s*-}}?\s*|}})
+#            |\{\{|\{\%)]sx
+#
+# The regex backtracked on an unclosed tag and on runs of whitespace.
+# State for one call of tokenize, which never recurses: the template, and
+# what its searches have found so far.
+my ($src, $len, %found_from, %found_at);
+
 sub tokenize {
-    map { defined $_ ? $_ : () } split $TemplateParser, shift || '';
+
+    # A copy, as a string: an object that overloads "" would otherwise be
+    # turned into one at every index() and substr(), and could re-enter.
+    ($src, %found_from, %found_at) = ((shift || '') . '');
+    $len = length $src;
+    my @tokens;
+    my $pos = 0;
+    while ($pos < $len) {
+        my $tag = _find('{%', $pos);
+        my $var = _find('{{', $pos);
+        last if $tag < 0 && $var < 0;
+        my $is_tag = $tag >= 0 && ($var < 0 || $tag < $var);
+        my $b      = $is_tag ? $tag       : $var;
+        my $close  = $is_tag ? \&_tag_end : \&_var_end;
+        my ($start, $end) = ($b);
+
+        # A dashed opening also takes the whitespace before it.
+        if (substr($src, $b + 2, 1) eq '-') {
+            $end   = $close->($b + 3);
+            $start = _space_start($b, $pos) if defined $end;
+        }
+        $end //= $close->($b + 2);
+        $end //= $b + 2;    # an opening that never closes is a token itself
+        push @tokens, substr($src, $pos, $start - $pos),
+            substr($src, $start, $end - $start);
+        $pos = $end;
+    }
+    push @tokens, substr($src, $pos) if $pos < $len;
+    ($src, %found_from, %found_at) = ();
+    return @tokens;
+}
+
+# First index of $needle at or after $from. Searches move forward, so the
+# last answer usually stands, which keeps a template full of unclosed tags
+# linear.
+sub _find {
+    my ($needle, $from) = @_;
+    my $at = $found_at{$needle};
+    return $at
+        if defined $at
+        && $found_from{$needle} <= $from
+        && ($at < 0 || $at >= $from);
+    $found_from{$needle} = $from;
+    return $found_at{$needle} = index $src, $needle, $from;
+}
+
+sub _space_end {
+    pos($src) = shift;
+    $src =~ m[\G\s*]gc;
+    return pos($src);
+}
+
+# Start of the run of whitespace ending at $at, no earlier than $floor.
+sub _space_start {
+    my ($at, $floor) = @_;
+    return $at if $at == $floor || substr($src, $at - 1, 1) !~ m[\s];
+
+    # (?<!\s) starts the match only where a run begins, so each run is read
+    # once.
+    substr($src, $floor, $at - $floor) =~ m[(?<!\s)\s*\z];
+    return $floor + $-[0];
+}
+
+# {% ... %} once its opening ends at $m: TagStart's trailing \s* takes all
+# the whitespace, the body at least one character, and the first %} after
+# that closes it. Only when there is none does \s* give one back, so that
+# "{% %}" closes on the %} its whitespace ran up to.
+sub _tag_end {
+    my $m = shift;
+    my $w = _space_end($m);
+    my $k = _find('%}', $w + 1);
+    if ($k >= 0) {
+        return _space_end($k + 2)
+            if $k > $w + 1 && substr($src, $k - 1, 1) eq '-';
+        return $k + 2;
+    }
+    return $w + 2 if $w > $m && substr($src, $w, 2) eq '%}';
+    return;
+}
+
+# {{ ... }} likewise, closed by whichever comes first: }} or whitespace and
+# -}, which takes one more } and the whitespace after it.
+sub _var_end {
+    my $m      = shift;
+    my $w      = _space_end($m);
+    my $braces = _find('}}', $w + 1);
+    my $dash   = _find('-}', $w + 1);
+
+    # The -} close also reaches back over the whitespace before it, but no
+    # }} can sit in that whitespace, so comparing positions is enough.
+    return $braces + 2 if $braces >= 0 && ($dash < 0 || $braces < $dash);
+    return _dash_close($dash) if $dash >= 0;
+    if ($w > $m) {
+        return _dash_close($w) if substr($src, $w, 2) eq '-}';
+        return $w + 2          if substr($src, $w, 2) eq '}}';
+    }
+    return;
+}
+
+sub _dash_close {
+    my $end = shift() + 2;
+    $end++ if substr($src, $end, 1) eq '}';
+    return _space_end($end);
 }
 1;
 
