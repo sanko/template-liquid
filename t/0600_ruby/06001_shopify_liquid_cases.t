@@ -7,9 +7,10 @@ use Template::Liquid;
 
 # Template cases from Shopify's Liquid, the Ruby original, that this dist
 # renders as Ruby does: each assert_template_result in its test suite whose
-# arguments are literals, extracted by parsing (not running) the test files at
-# https://github.com/Shopify/liquid commit 15a2e32. A case that fails here is
-# behaviour this dist used to share with Ruby Liquid.
+# arguments can be worked out without running Ruby (literals, and strings
+# built from them by interpolation, + and * or a helper in the same file),
+# taken from https://github.com/Shopify/liquid commit 15a2e32. A case that
+# fails here is behaviour this dist used to share with Ruby Liquid.
 #
 # The cases are from Liquid, under its license:
 #
@@ -96,6 +97,46 @@ __DATA__
     "template": "{% assign foo = values | split: \",\" %}.{{ foo[1] }}.",
     "assigns": {
       "values": "foo,bar,baz"
+    }
+  },
+  {
+    "file": "test/integration/blank_test.rb",
+    "line": 43,
+    "expected": "",
+    "template": "{% for i in (1..10) %}{% unless true %} {% endunless %}{% endfor %}{% if true %}{% unless true %} {% endunless %}{% endif %}",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/blank_test.rb",
+    "line": 47,
+    "expected": "           ",
+    "template": "{% for i in (1..10) %} {% if false %} this never happens, but still, this block is not blank {% endif %}{% endfor %}{% if true %} {% if false %} this never happens, but still, this block is not blank {% endif %}{% endif %}",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/blank_test.rb",
+    "line": 78,
+    "expected": "     x      x      x      x      x      x      x      x      x      x      x ",
+    "template": "{% for i in (1..10) %}     x {% endfor %}{% if true %}     x {% endif %}",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/blank_test.rb",
+    "line": 90,
+    "expected": "                      ",
+    "template": "{% for i in (1..10) %} {% raw %} {% endraw %}{% endfor %}{% if true %} {% raw %} {% endraw %}{% endif %}",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/blank_test.rb",
+    "line": 114,
+    "expected": "   x     x     x     x     x     x     x     x     x     x     x  ",
+    "template": "{% for i in (1..10) %} {% assign foo = 'else' %} {% case foo %} {% when 'bar' %} {% when 'whatever' %} {% else %} x {% endcase %} {% endfor %}{% if true %} {% assign foo = 'else' %} {% case foo %} {% when 'bar' %} {% when 'whatever' %} {% else %} x {% endcase %} {% endif %}",
+    "assigns": {
     }
   },
   {
@@ -593,6 +634,16 @@ __DATA__
     "template": " {{best_cars}} ",
     "assigns": {
       "best_cars": "bmw"
+    }
+  },
+  {
+    "file": "test/integration/parsing_quirks_test.rb",
+    "line": 76,
+    "expected": " YES ",
+    "template": "{% if a == 'foo' or (b == 'bar' and c == 'baz') or false %} YES {% endif %}",
+    "assigns": {
+      "b": "bar",
+      "c": "baz"
     }
   },
   {
@@ -1306,6 +1357,38 @@ __DATA__
     "line": 83,
     "expected": "1211",
     "template": "{%- cycle \"1\", \"2\", -%}\n{%- cycle \"1\", \"2\", -%}\n{%- cycle \"1\", \"2\", -%}\n{%- cycle \"1\", -%}\n",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/tags/cycle_tag_test.rb",
+    "line": 101,
+    "expected": "a",
+    "template": "{% cycle .5: 'a', 'b' %}",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/tags/cycle_tag_test.rb",
+    "line": 123,
+    "expected": "a",
+    "template": "{% assign a = 'A' %}{% assign n = 'N' %}{% cycle       'a'  'b', 'c' %}",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/tags/cycle_tag_test.rb",
+    "line": 124,
+    "expected": "a",
+    "template": "{% assign a = 'A' %}{% assign n = 'N' %}{% cycle name: 'a'  'b', 'c' %}",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/tags/cycle_tag_test.rb",
+    "line": 125,
+    "expected": "a",
+    "template": "{% assign a = 'A' %}{% assign n = 'N' %}{% cycle name: 'a', 'b'  'c' %}",
     "assigns": {
     }
   },
@@ -3937,6 +4020,22 @@ __DATA__
   },
   {
     "file": "test/integration/trim_mode_test.rb",
+    "line": 90,
+    "expected": "      <div>\n        <p>\n          \n          yes\n          \n        </p>\n      </div>\n",
+    "template": "      <div>\n        <p>\n          {% if true %}\n          yes\n          {% endif %}\n        </p>\n      </div>\n",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/trim_mode_test.rb",
+    "line": 108,
+    "expected": "      <div>\n        <p>\n          \n        </p>\n      </div>\n",
+    "template": "      <div>\n        <p>\n          {% if false %}\n          no\n          {% endif %}\n        </p>\n      </div>\n",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/trim_mode_test.rb",
     "line": 115,
     "expected": "<p>John</p>",
     "template": "<p>{{- 'John' -}}</p>",
@@ -4097,6 +4196,14 @@ __DATA__
   },
   {
     "file": "test/integration/trim_mode_test.rb",
+    "line": 349,
+    "expected": "      <div>\n        <p>\n          \n        </p>\n      </div>\n",
+    "template": "      <div>\n        <p>\n          {% if false -%}\n          no\n          {%- endif %}\n        </p>\n      </div>\n",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/trim_mode_test.rb",
     "line": 365,
     "expected": "      <div>\n        <p>John</p>\n      </div>\n",
     "template": "      <div>\n        <p>\n          {{- 'John' -}}\n        </p>\n      </div>\n",
@@ -4164,6 +4271,14 @@ __DATA__
     "line": 502,
     "expected": "ab c",
     "template": "{{ \"a\" -}}{{ \"b\" }} c",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/trim_mode_test.rb",
+    "line": 529,
+    "expected": "      <div>\n        \n          {%- if true -%}\n            <p>\n              {{- 'John' -}}\n            </p>\n          {%- endif -%}\n        \n      </div>\n",
+    "template": "      <div>\n        {% raw %}\n          {%- if true -%}\n            <p>\n              {{- 'John' -}}\n            </p>\n          {%- endif -%}\n        {% endraw %}\n      </div>\n",
     "assigns": {
     }
   },
@@ -4294,6 +4409,110 @@ __DATA__
     "template": "{{ foo }}",
     "assigns": {
       "foo": "bar"
+    }
+  },
+  {
+    "file": "test/integration/variable_test.rb",
+    "line": 222,
+    "expected": "helloworld",
+    "template": "{{ \"hello\" | append: \"world\", }}",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/variable_test.rb",
+    "line": 235,
+    "expected": "hello12",
+    "template": "{{ \"hello\" | append: \"1\", | append: \"2\", }}",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/variable_test.rb",
+    "line": 248,
+    "expected": "TEST",
+    "template": "{{ \"test\" | upcase: }}",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/variable_test.rb",
+    "line": 261,
+    "expected": "TESTX",
+    "template": "{{ \"test\" | append: \"x\" | upcase: }}",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/integration/variable_test.rb",
+    "line": 274,
+    "expected": "TESTX",
+    "template": "{{ \"test\" | append: \"x\", | upcase: }}",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/unit/tags/case_tag_unit_test.rb",
+    "line": 45,
+    "expected": "one",
+    "template": "{%- case 1 -%}\n  {%- when 1 bar -%}\n    one\n  {%- else -%}\n    two\n{%- endcase -%}\n",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/unit/tags/case_tag_unit_test.rb",
+    "line": 66,
+    "expected": "one",
+    "template": "{%- case 1 -%}\n  {%- when 2, 1 -%}\n    one\n  {%- else -%}\n    two\n{%- endcase -%}\n",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/unit/tags/case_tag_unit_test.rb",
+    "line": 81,
+    "expected": "one",
+    "template": "{%- case 1 -%}\n  {%- when 2 or 1 -%}\n    one\n  {%- else -%}\n    two\n{%- endcase -%}\n",
+    "assigns": {
+    }
+  },
+  {
+    "file": "test/unit/tags/case_tag_unit_test.rb",
+    "line": 96,
+    "expected": "2 or empty",
+    "template": "{%- case x -%}\n  {%- when 2 or empty -%}\n    2 or empty\n  {%- else -%}\n    not 2 or empty\n{%- endcase -%}\n",
+    "assigns": {
+      "x": 2
+    }
+  },
+  {
+    "file": "test/unit/tags/case_tag_unit_test.rb",
+    "line": 99,
+    "expected": "not 2 or empty",
+    "template": "{%- case x -%}\n  {%- when 2 or empty -%}\n    2 or empty\n  {%- else -%}\n    not 2 or empty\n{%- endcase -%}\n",
+    "assigns": {
+      "x": {
+        "a": "b"
+      }
+    }
+  },
+  {
+    "file": "test/unit/tags/case_tag_unit_test.rb",
+    "line": 100,
+    "expected": "not 2 or empty",
+    "template": "{%- case x -%}\n  {%- when 2 or empty -%}\n    2 or empty\n  {%- else -%}\n    not 2 or empty\n{%- endcase -%}\n",
+    "assigns": {
+      "x": [
+        "a"
+      ]
+    }
+  },
+  {
+    "file": "test/unit/tags/case_tag_unit_test.rb",
+    "line": 101,
+    "expected": "not 2 or empty",
+    "template": "{%- case x -%}\n  {%- when 2 or empty -%}\n    2 or empty\n  {%- else -%}\n    not 2 or empty\n{%- endcase -%}\n",
+    "assigns": {
+      "x": 4
     }
   },
   {
