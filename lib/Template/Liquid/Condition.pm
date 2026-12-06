@@ -76,15 +76,15 @@ sub ne { return !$_[0]->eq }    # hashes
 
 sub eq {
     my ($s) = @_;
-    my $l   = $s->{template}{context}->get($s->{'lvalue'}) || $s->{'lvalue'};
-    my $r   = $s->{template}{context}->get($s->{'rvalue'}) || $s->{'rvalue'};
+    return _equal($s->_value('lvalue'), $s->_value('rvalue'));
+}
 
-    # Might need to render these again
-    my $_l = $s->{template}{context}->get($l);
-    my $_r = $s->{template}{context}->get($r);
-    $l = $_l if defined $_l;
-    $r = $_r if defined $_r;
-    return _equal($l, $r);
+# A side's value, or its markup where that names nothing. Looked up once: a
+# variable's value is data, never Liquid to evaluate.
+sub _value {
+    my ($s, $side) = @_;
+    my $value = $s->{template}{context}->get($s->{$side});
+    return defined $value ? $value : $s->{$side};
 }
 
 sub _equal {    # XXX - Pray we don't have a recursive data structure...
@@ -121,15 +121,7 @@ sub _equal {    # XXX - Pray we don't have a recursive data structure...
 
 sub gt {
     my ($s) = @_;
-    my ($l, $r)
-        = map { $s->{template}{context}->get($_) || $_ }
-        ($$s{'lvalue'}, $$s{'rvalue'});
-
-    # Might need to render these again
-    my $_l = $s->{template}{context}->get($l);
-    my $_r = $s->{template}{context}->get($r);
-    $l = $_l if defined $_l;
-    $r = $_r if defined $_r;
+    my ($l, $r) = ($s->_value('lvalue'), $s->_value('rvalue'));
     return
           !!(grep {defined} $l, $r)
         ? (grep {m[\D]o} $l, $r)
@@ -143,12 +135,6 @@ sub contains {
     my ($s) = @_;
     my $l   = $s->{template}{context}->get($s->{'lvalue'});
     my $r   = $s->{template}{context}->get($s->{'rvalue'});
-
-    # Might need to render these again
-    my $_l = $s->{template}{context}->get($l);
-    my $_r = $s->{template}{context}->get($r);
-    $l = $_l if defined $_l;
-    $r = $_r if defined $_r;
     $r = quotemeta $r;
     return if defined $r && !defined $l;
     return defined($l->{$r})       ? 1 : !1 if ref $l eq 'HASH';
@@ -158,28 +144,12 @@ sub contains {
 
 sub _and {
     my ($s) = @_;
-    my $l   = $s->{template}{context}->get($s->{'lvalue'}) || $s->{'lvalue'};
-    my $r   = $s->{template}{context}->get($s->{'rvalue'}) || $s->{'rvalue'};
-
-    # Might need to render these again
-    my $_l = $s->{template}{context}->get($l);
-    my $_r = $s->{template}{context}->get($r);
-    $l = $_l if defined $_l;
-    $r = $_r if defined $_r;
-    return !!($l && $r);
+    return !!($s->_value('lvalue') && $s->_value('rvalue'));
 }
 
 sub _or {
     my ($s) = @_;
-    my $l   = $s->{template}{context}->get($s->{'lvalue'}) || $s->{'lvalue'};
-    my $r   = $s->{template}{context}->get($s->{'rvalue'}) || $s->{'rvalue'};
-
-    # Might need to render these again
-    my $_l = $s->{template}{context}->get($l);
-    my $_r = $s->{template}{context}->get($r);
-    $l = $_l if defined $_l;
-    $r = $_r if defined $_r;
-    return !!($l || $r);
+    return !!($s->_value('lvalue') || $s->_value('rvalue'));
 }
 {    # Compound inequalities support
 
@@ -201,11 +171,7 @@ sub _or {
 sub is_true {
     my ($s) = @_;
     if (!defined $s->{'condition'} && !defined $s->{'rvalue'}) {
-
-        # Might need to render these again
-        my $l  = $s->{template}{context}->get($s->{'lvalue'});
-        my $_l = $s->{template}{context}->get($l);
-        $l = $_l if defined $_l;
+        my $l = $s->{template}{context}->get($s->{'lvalue'});
         return !!($l) ? 1 : 0;
     }
     my $condition = $s->can($s->{'condition'});
