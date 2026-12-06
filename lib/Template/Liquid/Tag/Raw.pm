@@ -3,6 +3,7 @@ our $VERSION = '1.0.23';
 use strict;
 use warnings;
 require Template::Liquid::Error;
+require Template::Liquid::Utility;
 use base 'Template::Liquid::Tag';
 sub import { Template::Liquid::register_tag('raw') }
 
@@ -31,25 +32,36 @@ sub new {
     return $s;
 }
 
-sub render {
-    my ($s) = @_;
-    my $var = $s->{'variable_name'};
-    my $val = '';
-    return _dump_nodes(@{$s->{'nodelist'}});
-}
+# The body is text up to the first {% endraw %}. The tokenizer joins an
+# unclosed opening to the tag after it, so "{% a {% endraw %}" is one token:
+# its last {% is the one that closes, as in Ruby Liquid.
+sub parse {
+    my ($s, $tokens) = @_;
+    my $body = '';
+    while (defined(my $token = shift @$tokens)) {
+        $s->_move_cursor($token);
+        my $at = rindex $token, '{%';
+        my $markup
+            = $at < 0
+            ? undef
+            : Template::Liquid::Utility::match_tag(substr $token, $at);
+        my ($tag) = defined $markup ? split ' ', $markup, 2 : ();
+        if (defined $tag && $tag eq $s->end_tag) {
 
-sub _dump_nodes {
-    my $ret = '';
-    for my $node (@_) {
-        my $rendering = ref $node ? $node->{'markup'} : $node;
-        $ret .= defined $rendering ? $rendering : '';
-        $ret .= _dump_nodes(@{$node->{'nodelist'}})
-            if ref $node && $node->{'nodelist'};
-        $ret .= ref $node &&
-            defined $node->{'markup_2'} ? $node->{'markup_2'} : '';
+            # A dashed {%- takes the whitespace before it.
+            if (substr($token, $at + 2, 1) eq '-') {
+                $at-- while $at > 0 && substr($token, $at - 1, 1) =~ m[\s];
+            }
+            $body .= substr $token, 0, $at;
+            $s->{markup_2} = substr $token, $at;
+            last;
+        }
+        $body .= $token;
     }
-    return $ret;
+    $s->{nodelist} = [$body];
+    return $s;
 }
+sub render { join '', @{$_[0]{'nodelist'}} }
 1;
 
 =pod
