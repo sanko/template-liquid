@@ -305,6 +305,10 @@ numbers:
     {% endfor %}
     # results in 1,2,3,4
 
+A range may have at most C<$Template::Liquid::Context::MAX_RANGE> elements,
+1,000,000 unless you change it; a longer one is a fatal C<Range> error rather
+than a list that fills memory.
+
 =head2 Hashes
 
 To deal with the possibility of looping through hash references, I have chosen
@@ -339,8 +343,10 @@ The C<else> branch is executed whenever the for branch will never be executed
 =head1 TODO
 
 Since this is a customer facing template engine, Liquid should provide some way
-to limit L<ranges|Template::Liquid::Tag::For/"Numeric Ranges"> and/or depth to
-avoid (functionally) infinite loops with code like...
+to limit the depth of loops, or the work a render does, to avoid (functionally)
+infinite loops with code like the following. Each range is
+L<limited|Template::Liquid::Tag::For/"Numeric Ranges">, but four nested
+loops of a million steps each are still far too many...
 
     {% for w in (1..10000000000) %}
         {% for x in (1..10000000000) %}

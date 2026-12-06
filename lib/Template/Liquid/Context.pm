@@ -6,6 +6,10 @@ use strict;
 use warnings;
 use Scalar::Util;
 
+# The most elements a range in a template may have: see "Numeric Ranges" in
+# Template::Liquid::Tag::For.
+our $MAX_RANGE = 1_000_000;
+
 sub new {
     my ($class, %args) = @_;
     return bless {scopes   => [$args{assigns}],
@@ -34,6 +38,26 @@ sub pop {
         }
         if scalar @{$s->{'scopes'}} == 1;
     return pop @{$s->{'scopes'}};
+}
+
+# The list Perl's .. gives, refused past $MAX_RANGE elements rather than
+# allocated: (1..10000000000) would fill memory. A foreach over a range counts
+# without building the list, by the same rules as .. itself.
+sub _range {
+    my ($s, $var, $first, $last) = @_;
+    my @range;
+    for my $item ($first .. $last) {
+        CORE::push @range, $item;
+        next if @range <= $MAX_RANGE;
+        my $message = sprintf 'Range %s has more than %d elements', $var,
+            $MAX_RANGE;
+        raise Template::Liquid::Error {type     => 'Range',
+                                       template => $s->{template},
+                                       message  => $message,
+                                       fatal    => 1
+        };
+    }
+    return \@range;
 }
 
 sub stack {
@@ -120,7 +144,7 @@ sub get {
     return !!1 if $var eq 'true';
 
     if ($var =~ m[^\((\S+)\s*\.\.\s*(\S+)\)$]o) {
-        return [$s->get($1) .. $s->get($2)];    # range
+        return $s->_range($var, scalar $s->get($1), scalar $s->get($2));
     }
 
 #    print STDERR "DEBUG:var=$var. about to get 1 and 2 from regex";
