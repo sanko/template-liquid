@@ -1,6 +1,11 @@
 use v5.40;
 use experimental qw[class];
 use lib '../../lib';
+use Template::Liquid::Condition;
+use Template::Liquid::Context;
+use Template::Liquid::Expression;
+use Template::Liquid::Filters;
+use Template::Liquid::Utility;
 #
 package Template::Liquid::Control::Break {
     sub new ($class) { bless {}, $class }
@@ -34,6 +39,17 @@ class Template::Liquid::Node::Assign {
     method render ($context) {
         my $val = $expression->evaluate($context);
         $context->set( $var_name, $val );
+        return '';
+    }
+}
+
+class Template::Liquid::Node::Capture {
+    field $var_name : param;
+    field $body : param = [];
+
+    method render ($context) {
+        my $captured = join '', map { $_->render($context) } @$body;
+        $context->set( $var_name, $captured );
         return '';
     }
 }
@@ -159,16 +175,12 @@ class Template::Liquid::Node::For {
     }
 }
 class Template::Liquid v2.0.0 {
-    use Template::Liquid::Utility;
-    use Template::Liquid::Condition;
-    use Template::Liquid::Expression;
-    use Template::Liquid::Filters;
-    use Template::Liquid::Context;
     field $nodes : param = [];
 
     sub parse ( $class, $source ) {
         my @tokens = Template::Liquid::Utility::tokenize($source);
-        my $ast    = $class->parse_node_list( \@tokens );
+        Template::Liquid::Utility::trim_whitespace( \@tokens );
+        my $ast = $class->parse_node_list( \@tokens );
         return $class->new( nodes => $ast );
     }
 
@@ -195,6 +207,24 @@ class Template::Liquid v2.0.0 {
                     push @nodes, Template::Liquid::Node::Assign->new( var_name => $1, expression => Template::Liquid::Expression->new( raw => $2 ) );
                 }
 
+                # {% capture var_name %} ... {% endcapture %}
+                elsif ( $tag_body =~ /^capture\s+(\w+)$/ ) {
+                    my $var_name = $1;
+                    my $body     = $class->parse_node_list( $tokens_ref, qr/^\{%-?\s*endcapture\b/ );
+                    shift @$tokens_ref if @$tokens_ref;    # Consume {% endcapture %}
+                    push @nodes, Template::Liquid::Node::Capture->new( var_name => $var_name, body => $body );
+                }
+
+                # {% raw %} ... {% endraw %}
+                elsif ( $tag_body =~ /^raw$/ ) {
+                    my $raw_content = '';
+                    while (@$tokens_ref) {
+                        my $tok = shift @$tokens_ref;
+                        last if $tok =~ /^\{%-?\s*endraw\s*-?\%\}$/;
+                        $raw_content .= $tok;
+                    }
+                    push @nodes, Template::Liquid::Node::Text->new( text => $raw_content );
+                }
                 # {% echo expr %}
                 elsif ( $tag_body =~ /^echo\s+(.*)$/s ) {
                     push @nodes, Template::Liquid::Node::Variable->new( expression => Template::Liquid::Expression->new( raw => $1 ) );
@@ -298,26 +328,17 @@ class Template::Liquid v2.0.0 {
     sub evaluate ( $self, $context ) { $self->{eval_sub}->($context) }
 }
 my $template = Template::Liquid->parse(<<~'END');
-    === 1. Basic Range with forloop helpers ===
-    {% for x in (1..4) reversed %}[{{ x }} - index:{{ forloop.index }} - last:{{ forloop.last }}] {% endfor %}
+    === Example 1: {% capture %} ===
+    {%- capture announcement -%}
+      Attention, {{ user.name | upcase }}! You have
+      {%- if count > 1 %} multiple alerts{% else %} one alert{% endif -%}.
+    {%- endcapture -%}
+    Result: {{ announcement }}
 
-    === 2. Collection with limit & offset ===
-    {% for item in items offset: 1 limit: 2 %}
-      - {{ item | upcase }}
-    {% endfor %}
-
-    === 3. Loop Interrupts (break & continue) ===
-    {% for n in (1..6) %}
-      {% if n == 2 %}{% continue %}{% endif %}
-      {% if n == 5 %}{% break %}{% endif %}
-      Number: {{ n }}
-    {% endfor %}
-
-    === 4. Empty Collection with else ===
-    {% for empty_item in empty_list %}
-      Item: {{ empty_item }}
-    {% else %}
-      No items found!
-    {% endfor %}
+    === Example 2: {% raw %} ===
+    {% raw %}
+      In Vue or Mustache templates, expressions look like {{ user.name }}.
+      Even control tags like {% if admin %} are rendered verbatim!
+    {% endraw %}
     END
-print $template->render( items => [ 'first', 'second', 'third', 'fourth' ], empty_list => [] );
+print $template->render( user => { name => 'Alice' }, count => 3 );
