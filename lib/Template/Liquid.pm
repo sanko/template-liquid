@@ -146,26 +146,26 @@ class Template::Liquid::Node::For {
             # Push scope containing loop item and forloop helper
             $context->push_scope( { $item_name => $items[$i], forloop => $forloop } );
             my $iteration_output = '';
-            my $interrupted      = false;
-            eval {
+            #
+            try {
                 for my $node (@$body) {
                     $iteration_output .= $node->render($context);
                 }
-            };
-            if ( my $e = $@ ) {
+            }
+            catch ($e) {
                 if ( ref $e eq 'Liquid::Control::Break' ) {
                     $output .= $iteration_output;
                     $context->pop_scope;
-                    last;    # Exit entire for-loop
+                    last;
                 }
                 elsif ( ref $e eq 'Liquid::Control::Continue' ) {
                     $output .= $iteration_output;
                     $context->pop_scope;
-                    next;    # Skip to next iteration
+                    next;
                 }
                 else {
                     $context->pop_scope;
-                    die $e;    # Rethrow actual errors
+                    die $e;
                 }
             }
             $output .= $iteration_output;
