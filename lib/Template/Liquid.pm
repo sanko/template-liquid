@@ -308,7 +308,7 @@ class Template::Liquid v2.0.0 {
                         );
                 }
                 else {
-                    warn "Unsupported or stray tag: $tag_body\n";
+                    die "Liquid syntax error: Unsupported or invalid tag '\{\% $tag_body \%\}'\n";
                 }
             }
 
