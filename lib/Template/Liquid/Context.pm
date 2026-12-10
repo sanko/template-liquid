@@ -7,8 +7,9 @@ class Template::Liquid::Context v2.0.0 {
         $scopes = [ {} ] unless @$scopes;
     }
 
+    # In  Template::Liquid, {% assign %} updates the root template assigns
     method set ( $key, $value ) {
-        $scopes->[-1]{$key} = $value;
+        $scopes->[0]{$key} = $value;
     }
 
     method resolve ($expr) {

@@ -2,6 +2,13 @@ use v5.40;
 use experimental qw[class];
 use lib '../../lib';
 #
+package Template::Liquid::Control::Break {
+    sub new ($class) { bless {}, $class }
+}
+
+package Template::Liquid::Control::Continue {
+    sub new ($class) { bless {}, $class }
+}
 
 class Template::Liquid::Node::Text {
     field $text : param = '';
@@ -31,6 +38,14 @@ class Template::Liquid::Node::Assign {
     }
 }
 
+class Template::Liquid::Node::Break {
+    method render ($context) { die Template::Liquid::Control::Break->new }
+}
+
+class Template::Liquid::Node::Continue {
+    method render ($context) { die Template::Liquid::Control::Continue->new }
+}
+
 class Template::Liquid::Node::If {
     field $branches  : param = [];    # Array of { condition => ..., body => [...] }
     field $else_body : param = [];
@@ -48,13 +63,107 @@ class Template::Liquid::Node::If {
     }
 }
 
-class Template::Liquid {
+class Template::Liquid::Node::For {
+    field $item_name   : param;
+    field $collection  : param;    # Raw expression or (start..end)
+    field $reversed    : param = false;
+    field $limit_expr  : param = undef;
+    field $offset_expr : param = undef;
+    field $body        : param = [];
+    field $else_body   : param = [];
+
+    method render ($context) {
+        my @items;
+
+        # Check for range: (1..5) or (start..end)
+        if ( $collection =~ /^\((.*?)\.\.(.*?)\)$/ ) {
+            my $from = $context->resolve($1) // 0;
+            my $to   = $context->resolve($2) // 0;
+            @items = ( $from .. $to );
+        }
+        else {
+            my $val = $context->resolve($collection);
+            @items = @$val if defined $val && ref $val eq 'ARRAY';
+        }
+
+        # Apply offset
+        if ( defined $offset_expr ) {
+            my $offset = $context->resolve($offset_expr) // 0;
+            if ( $offset >= @items ) {
+                @items = ();
+            }
+            elsif ( $offset > 0 ) {
+                @items = @items[ $offset .. $#items ];
+            }
+        }
+
+        # Apply limit
+        if ( defined $limit_expr ) {
+            my $limit = $context->resolve($limit_expr);
+            if ( defined $limit && $limit >= 0 && @items > $limit ) {
+                splice @items, $limit;
+            }
+        }
+
+        # Apply reversed
+        @items = reverse @items if $reversed;
+
+        # If collection is empty, render optional {% else %}
+        if ( !@items ) {
+            return join '', map { $_->render($context) } @$else_body;
+        }
+        my $length = scalar @items;
+        my $output = '';
+        for ( my $i = 0; $i < $length; $i++ ) {
+            my $forloop = {
+                name       => "$item_name-$collection",
+                length     => $length,
+                index      => $i + 1,
+                index0     => $i,
+                rindex     => $length - $i,
+                rindex0    => $length - $i - 1,
+                first      => ( $i == 0       ? true : false ),
+                last       => ( $i == $#items ? true : false ),
+                parentloop => $context->resolve('forloop')
+            };
+
+            # Push scope containing loop item and forloop helper
+            $context->push_scope( { $item_name => $items[$i], forloop => $forloop } );
+            my $iteration_output = '';
+            my $interrupted      = false;
+            eval {
+                for my $node (@$body) {
+                    $iteration_output .= $node->render($context);
+                }
+            };
+            if ( my $e = $@ ) {
+                if ( ref $e eq 'Liquid::Control::Break' ) {
+                    $output .= $iteration_output;
+                    $context->pop_scope;
+                    last;    # Exit entire for-loop
+                }
+                elsif ( ref $e eq 'Liquid::Control::Continue' ) {
+                    $output .= $iteration_output;
+                    $context->pop_scope;
+                    next;    # Skip to next iteration
+                }
+                else {
+                    $context->pop_scope;
+                    die $e;    # Rethrow actual errors
+                }
+            }
+            $output .= $iteration_output;
+            $context->pop_scope;
+        }
+        return $output;
+    }
+}
+class Template::Liquid v2.0.0 {
+    use Template::Liquid::Utility;
     use Template::Liquid::Condition;
-    use Template::Liquid::Context;
     use Template::Liquid::Expression;
     use Template::Liquid::Filters;
-    use Template::Liquid::Utility;
-    #
+    use Template::Liquid::Context;
     field $nodes : param = [];
 
     sub parse ( $class, $source ) {
@@ -63,14 +172,13 @@ class Template::Liquid {
         return $class->new( nodes => $ast );
     }
 
-    # Recursively parses tokens until an optional stop regex matches
     sub parse_node_list ( $class, $tokens_ref, $stop_regex = undef ) {
         my @nodes;
         while (@$tokens_ref) {
             my $token = $tokens_ref->[0];
-
-            # Check if we hit an enclosing boundary tag (elsif / else / endif / etc.)
-            last if $stop_regex && $token =~ $stop_regex;
+            if ( $stop_regex && $token =~ $stop_regex ) {
+                last;
+            }
             shift @$tokens_ref;
 
             # Variables: {{ ... }}
@@ -92,6 +200,14 @@ class Template::Liquid {
                     push @nodes, Template::Liquid::Node::Variable->new( expression => Template::Liquid::Expression->new( raw => $1 ) );
                 }
 
+                # {% break %} and {% continue %}
+                elsif ( $tag_body =~ /^break$/ ) {
+                    push @nodes, Template::Liquid::Node::Break->new;
+                }
+                elsif ( $tag_body =~ /^continue$/ ) {
+                    push @nodes, Template::Liquid::Node::Continue->new;
+                }
+
                 # {% comment %} ... {% endcomment %}
                 elsif ( $tag_body =~ /^comment\b/ ) {
                     while (@$tokens_ref) {
@@ -106,20 +222,14 @@ class Template::Liquid {
                     my $end_tag = "end$type";
                     my @branches;
                     my $else_body = [];
-
-                    # First branch condition
-                    my $cond_obj = Template::Liquid::Condition->new( raw => $condition_str );
-
-                    # For unless, we invert the condition
+                    my $cond_obj  = Template::Liquid::Condition->new( raw => $condition_str );
                     if ( $type eq 'unless' ) {
-                        my $original_eval = $cond_obj;
-                        $cond_obj = bless { eval_sub => sub ($ctx) { !$original_eval->evaluate($ctx) } }, 'Template::Liquid::InvertedCondition';
+                        my $orig = $cond_obj;
+                        $cond_obj = bless { eval_sub => sub ($ctx) { !$orig->evaluate($ctx) } }, 'Liquid::InvertedCondition';
                     }
                     my $branch_regex = qr/^\{%-?\s*(elsif\b.*?|else\b|$end_tag\b)/;
                     my $current_body = $class->parse_node_list( $tokens_ref, $branch_regex );
                     push @branches, { condition => $cond_obj, body => $current_body };
-
-                    # Handle any elsif / else tags before endif/endunless
                     while (@$tokens_ref) {
                         my $boundary_token = shift @$tokens_ref;
                         if ( $boundary_token =~ /^\{%-?\s*elsif\s+(.*?)\s*-?\%\}$/s ) {
@@ -130,14 +240,42 @@ class Template::Liquid {
                         elsif ( $boundary_token =~ /^\{%-?\s*else\s*-?\%\}$/s ) {
                             my $stop_at_end = qr/^\{%-?\s*$end_tag\b/;
                             $else_body = $class->parse_node_list( $tokens_ref, $stop_at_end );
-                            shift @$tokens_ref if @$tokens_ref;    # Consume endif/endunless
+                            shift @$tokens_ref if @$tokens_ref;
                             last;
                         }
                         elsif ( $boundary_token =~ /^\{%-?\s*$end_tag\s*-?\%\}$/ ) {
-                            last;                                  # Block closed
+                            last;
                         }
                     }
                     push @nodes, Template::Liquid::Node::If->new( branches => \@branches, else_body => $else_body );
+                }
+
+                # {% for item in collection [reversed] [limit:n] [offset:n] %}
+                elsif ( $tag_body =~ /^for\s+(\w+)\s+in\s+(\([^)]+\)|[^\s]+)(?:\s+(.*))?$/s ) {
+                    my ( $item_name, $collection, $modifiers ) = ( $1, $2, $3 // '' );
+                    my $reversed    = $modifiers =~ /\breversed\b/         ? true : false;
+                    my $limit_expr  = $modifiers =~ /\blimit:\s*([^\s]+)/  ? $1   : undef;
+                    my $offset_expr = $modifiers =~ /\boffset:\s*([^\s]+)/ ? $1   : undef;
+                    my $for_regex   = qr/^\{%-?\s*(else\b|endfor\b)/;
+                    my $body        = $class->parse_node_list( $tokens_ref, $for_regex );
+                    my $else_body   = [];
+                    if (@$tokens_ref) {
+                        my $boundary = shift @$tokens_ref;
+                        if ( $boundary =~ /^\{%-?\s*else\s*-?\%\}$/ ) {
+                            $else_body = $class->parse_node_list( $tokens_ref, qr/^\{%-?\s*endfor\b/ );
+                            shift @$tokens_ref if @$tokens_ref;    # Consume endfor
+                        }
+                    }
+                    push @nodes,
+                        Template::Liquid::Node::For->new(
+                        item_name   => $item_name,
+                        collection  => $collection,
+                        reversed    => $reversed,
+                        limit_expr  => $limit_expr,
+                        offset_expr => $offset_expr,
+                        body        => $body,
+                        else_body   => $else_body
+                        );
                 }
                 else {
                     warn "Unsupported or stray tag: $tag_body\n";
@@ -156,34 +294,30 @@ class Template::Liquid {
         my $context = Template::Liquid::Context->new( scopes => [ \%assigns ] );
         return join '', map { $_->render($context) } @$nodes;
     }
-}
-
-package Template::Liquid::InvertedCondition {
+} package Template::Liquid::InvertedCondition {
     sub evaluate ( $self, $context ) { $self->{eval_sub}->($context) }
 }
 my $template = Template::Liquid->parse(<<~'END');
-    {% if user.role == "admin" %}
-      Welcome Admin {{ user.name }}!
-    {% elsif user.role == "editor" and user.active %}
-      Welcome Editor {{ user.name }}.
+    === 1. Basic Range with forloop helpers ===
+    {% for x in (1..4) reversed %}[{{ x }} - index:{{ forloop.index }} - last:{{ forloop.last }}] {% endfor %}
+
+    === 2. Collection with limit & offset ===
+    {% for item in items offset: 1 limit: 2 %}
+      - {{ item | upcase }}
+    {% endfor %}
+
+    === 3. Loop Interrupts (break & continue) ===
+    {% for n in (1..6) %}
+      {% if n == 2 %}{% continue %}{% endif %}
+      {% if n == 5 %}{% break %}{% endif %}
+      Number: {{ n }}
+    {% endfor %}
+
+    === 4. Empty Collection with else ===
+    {% for empty_item in empty_list %}
+      Item: {{ empty_item }}
     {% else %}
-      Welcome Guest.
-    {% endif %}
-
-    {% if tags contains "perl" %}
-      Topic includes Perl!
-    {% endif %}
-
-    {% unless user.banned %}
-      Your account is in good standing.
-    {% endunless %}
-
-    {% if empty_list == empty %}
-      List is empty as expected.
-    {% endif %}
+      No items found!
+    {% endfor %}
     END
-print $template->render(
-    user       => { name => 'Bob', role => 'editor', active => true, banned => false },
-    tags       => [ 'programming', 'perl', 'liquid' ],
-    empty_list => []
-);
+print $template->render( items => [ 'first', 'second', 'third', 'fourth' ], empty_list => [] );
