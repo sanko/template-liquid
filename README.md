@@ -19,7 +19,7 @@ TODO
 
 # LICENSE
 
-This software is Copyright (c) 2026 by Sanko Robinson <30663+sanko@users.noreply.github.com>.
+This software is Copyright (c) 2012-2026 by Sanko Robinson.
 
 This is free software, licensed under:
 
