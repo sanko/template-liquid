@@ -4,28 +4,23 @@ use lib '../../lib';
 #
 class Template::Liquid v2.0.0 {
     use Template::Liquid::Utility;
-    use Data::Dump;
-    #
-    field $break    : reader : writer = false;
-    field $continue : reader : writer = false;
-    field %tags     : reader;
-    field %filters  : reader;
-    field $line     : reader = 1;
-    field $column   : reader = 0;
-    #
-    sub parse( $class, $template ) {
-        my @tokens = Template::Liquid::Utility::tokenize($template);
-        ddx \@tokens;
-        __PACKAGE__->new();
+    field $tokens : param = [];
+
+    # Class method constructor
+    sub parse ( $class, $template ) {
+        my @toks = Template::Liquid::Utility::tokenize($template);
+        return $class->new( tokens => \@toks );
     }
 
-    method render(%assigns) {
+    # Example render method
+    method render (%assigns) {
+        use Data::Dump;
+        ddx $tokens;
+        return join '', $tokens->@*;
     }
-};
-#
-my $template = Template::Liquid->parse(<<~'END');
+} my $template = Template::Liquid->parse(<<~'END');
     Hi!
-     {% for x in (1..3) reversed %}{{ x }}, {% endfor %}{{ some.text }}
+    {% for x in (1..3) reversed %}{{ x }}, {% endfor %}{{ some.text }}
     END
 say $template->render;
 1;
