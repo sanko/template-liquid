@@ -24,7 +24,27 @@ no_index:
 provides:
   Template::Liquid:
     file: lib/Template/Liquid.pm
+  Template::Liquid::Condition:
+    file: lib/Template/Liquid/Condition.pm
     version: v2.0.0
+  Template::Liquid::Context:
+    file: lib/Template/Liquid/Context.pm
+    version: v2.0.0
+  Template::Liquid::Expression:
+    file: lib/Template/Liquid/Expression.pm
+    version: v2.0.0
+  Template::Liquid::Filters:
+    file: lib/Template/Liquid/Filters.pm
+  Template::Liquid::InvertedCondition:
+    file: lib/Template/Liquid.pm
+  Template::Liquid::Node::Assign:
+    file: lib/Template/Liquid.pm
+  Template::Liquid::Node::If:
+    file: lib/Template/Liquid.pm
+  Template::Liquid::Node::Text:
+    file: lib/Template/Liquid.pm
+  Template::Liquid::Node::Variable:
+    file: lib/Template/Liquid.pm
   Template::Liquid::Utility:
     file: lib/Template/Liquid/Utility.pm
     version: v2.0.0
