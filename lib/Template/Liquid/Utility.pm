@@ -42,6 +42,13 @@ package Template::Liquid::Utility v2.0.0 {
         push @parts, $current if length($current);
         return map {s/^\s+|\s+$//gr} @parts;
     }
+
+    # Liquid truthiness: ONLY undef and false are falsy. 0 and "" are truthy.
+    sub is_truthy ($val) {
+        return false unless defined $val;
+        return false if builtin::is_bool($val) && !$val;
+        return true;
+    }
 };
 #
 1
