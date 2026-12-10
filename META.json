@@ -1,0 +1,64 @@
+{
+   "abstract" : "A Simple, Stateless Template System",
+   "author" : [
+      "Sanko Robinson"
+   ],
+   "description" : "Pure Perl port of Shopify's Liquid template engine.",
+   "dynamic_config" : 1,
+   "generated_by" : "App::mii v1.0.0",
+   "keywords" : [
+      "liquid-templates",
+      "template"
+   ],
+   "license" : [
+      "artistic_2"
+   ],
+   "meta-spec" : {
+      "url" : "https://metacpan.org/pod/CPAN::Meta::Spec",
+      "version" : 2
+   },
+   "name" : "Template-Liquid",
+   "no_index" : {
+      "directory" : [],
+      "file" : [],
+      "namespace" : [],
+      "package" : []
+   },
+   "prereqs" : {
+      "configure" : {
+         "requires" : {
+            "Module::Build::Tiny" : "0.034",
+            "perl" : "v5.40.0"
+         }
+      }
+   },
+   "provides" : {
+      "Template::Liquid" : {
+         "file" : "lib/Template/Liquid.pm",
+         "version" : "v0.0.1"
+      }
+   },
+   "release_status" : "stable",
+   "resources" : {
+      "bugtracker" : {
+         "web" : "https://github.com/sanko/template-liquid/issues"
+      },
+      "homepage" : "https://github.com/sanko/template-liquid",
+      "license" : [
+         "http://www.perlfoundation.org/artistic_license_2_0"
+      ],
+      "repository" : {
+         "type" : "git",
+         "url" : "https://github.com/sanko/template-liquid.git",
+         "web" : "https://github.com/sanko/template-liquid"
+      }
+   },
+   "version" : "v0.0.1",
+   "x_custom_builder" : 0,
+   "x_ignore" : [
+      ".tidyallrc",
+      ".gitignore",
+      ".clang-format",
+      ".github/**"
+   ]
+}
