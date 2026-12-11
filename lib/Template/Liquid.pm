@@ -55,6 +55,29 @@ class Template::Liquid::Node::Capture {
     }
 }
 
+class Template::Liquid::Node::Increment {
+    field $var_name : param;
+    method render ($context) { return $context->increment($var_name); }
+}
+
+class Template::Liquid::Node::Decrement {
+    field $var_name : param;
+    method render ($context) { return $context->decrement($var_name); }
+}
+
+class Template::Liquid::Node::Cycle {
+    field $group_expr : param = undef;    # Template::Liquid::Expression or undef
+    field $items      : param = [];       # Array of Template::Liquid::Expression
+
+    method render ($context) {
+        return '' unless @$items;
+        my $group = defined $group_expr ? $group_expr->evaluate($context) : join( ':', map { $_->raw } @$items );
+        my $idx   = $context->cycle_step( "$group", scalar @$items );
+        my $val   = $items->[$idx]->evaluate($context);
+        return '' unless defined $val;
+        return "$val";
+    }
+}
 class Template::Liquid::Node::Break {
     method render ($context) { die Template::Liquid::Control::Break->new }
 }
