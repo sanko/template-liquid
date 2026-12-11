@@ -273,8 +273,10 @@ class Template::Liquid {
 
                 # {% render "partial_name" [for collection as alias] [, key: expr, ...] %}
                 elsif ( $tag_body =~ /^render\s+("[^"]+"|'[^']+'|[\w\-\/\.]+)(?:[,\s]+(.*))?$/s ) {
-                    my ( $template_name, $rest ) = ( $1 =~ s/^['"]|['"]$//gr, $2 // '' );
-                    my ( $for_target,    $for_alias );
+                    my $template_name = $1;
+                    my $rest          = $2 // '';
+                    $template_name =~ s/^['"]|['"]$//g;
+                    my ( $for_target, $for_alias );
                     if ( $rest =~ s/\bfor\s+([^\s,]+)\s+as\s+(\w+)\b// ) {
                         ( $for_target, $for_alias ) = ( $1, $2 );
                     }
