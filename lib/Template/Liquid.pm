@@ -177,8 +177,8 @@ class Template::Liquid::Node::Render {
         # Base assigns for the child (isolated scope)
         my %base_child_assigns;
         for my $pair (@$params) {
-            my ( $key, $expr ) = @$pair;
-            $base_child_assigns{$key} = $context->resolve($expr);
+            my ( $key, $expr_obj ) = @$pair;
+            $base_child_assigns{$key} = $expr_obj->evaluate($context);
         }
 
         # Render as collection loop if "for <collection> as <alias>" was specified
@@ -272,7 +272,7 @@ class Template::Liquid {
                 }
 
                 # {% render "partial_name" [for collection as alias] [, key: expr, ...] %}
-                elsif ( $tag_body =~ /^render\s+("[^"]+"|'[^']+'|[\w\-\/\.]+)(?:\s+(.*))?$/s ) {
+                elsif ( $tag_body =~ /^render\s+("[^"]+"|'[^']+'|[\w\-\/\.]+)(?:[,\s]+(.*))?$/s ) {
                     my ( $template_name, $rest ) = ( $1 =~ s/^['"]|['"]$//gr, $2 // '' );
                     my ( $for_target,    $for_alias );
                     if ( $rest =~ s/\bfor\s+([^\s,]+)\s+as\s+(\w+)\b// ) {
@@ -283,7 +283,7 @@ class Template::Liquid {
                     if ( length $rest ) {
                         for my $pair ( Template::Liquid::Utility::split_outside_quotes( ',', $rest ) ) {
                             if ( $pair =~ /^(\w+)\s*:\s*(.*)$/ ) {
-                                push @params, [ $1, $2 ];
+                                push @params, [ $1, Template::Liquid::Expression->new( raw => $2 ) ];
                             }
                         }
                     }
