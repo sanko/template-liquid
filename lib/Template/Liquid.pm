@@ -1,12 +1,13 @@
 use v5.40;
-use experimental qw[class];
+use experimental qw[class builtin];
 use lib '../../lib';
 use Template::Liquid::Condition;
 use Template::Liquid::Context;
 use Template::Liquid::Expression;
+use Template::Liquid::FileSystem;
 use Template::Liquid::Filters;
 use Template::Liquid::Utility;
-#
+
 package Template::Liquid::Control::Break {
     sub new ($class) { bless {}, $class }
 }
@@ -63,7 +64,7 @@ class Template::Liquid::Node::Continue {
 }
 
 class Template::Liquid::Node::If {
-    field $branches  : param = [];    # Array of { condition => ..., body => [...] }
+    field $branches  : param = [];
     field $else_body : param = [];
 
     method render ($context) {
@@ -81,7 +82,7 @@ class Template::Liquid::Node::If {
 
 class Template::Liquid::Node::For {
     field $item_name   : param;
-    field $collection  : param;    # Raw expression or (start..end)
+    field $collection  : param;
     field $reversed    : param = false;
     field $limit_expr  : param = undef;
     field $offset_expr : param = undef;
@@ -90,8 +91,6 @@ class Template::Liquid::Node::For {
 
     method render ($context) {
         my @items;
-
-        # Check for range: (1..5) or (start..end)
         if ( $collection =~ /^\((.*?)\.\.(.*?)\)$/ ) {
             my $from = $context->resolve($1) // 0;
             my $to   = $context->resolve($2) // 0;
@@ -101,8 +100,6 @@ class Template::Liquid::Node::For {
             my $val = $context->resolve($collection);
             @items = @$val if defined $val && ref $val eq 'ARRAY';
         }
-
-        # Apply offset
         if ( defined $offset_expr ) {
             my $offset = $context->resolve($offset_expr) // 0;
             if ( $offset >= @items ) {
@@ -112,19 +109,13 @@ class Template::Liquid::Node::For {
                 @items = @items[ $offset .. $#items ];
             }
         }
-
-        # Apply limit
         if ( defined $limit_expr ) {
             my $limit = $context->resolve($limit_expr);
             if ( defined $limit && $limit >= 0 && @items > $limit ) {
                 splice @items, $limit;
             }
         }
-
-        # Apply reversed
         @items = reverse @items if $reversed;
-
-        # If collection is empty, render optional {% else %}
         if ( !@items ) {
             return join '', map { $_->render($context) } @$else_body;
         }
@@ -142,11 +133,8 @@ class Template::Liquid::Node::For {
                 last       => ( $i == $#items ? true : false ),
                 parentloop => $context->resolve('forloop')
             };
-
-            # Push scope containing loop item and forloop helper
             $context->push_scope( { $item_name => $items[$i], forloop => $forloop } );
             my $iteration_output = '';
-            #
             try {
                 for my $node (@$body) {
                     $iteration_output .= $node->render($context);
@@ -174,7 +162,55 @@ class Template::Liquid::Node::For {
         return $output;
     }
 }
-class Template::Liquid v2.0.0 {
+
+class Template::Liquid::Node::Render {
+    field $template_name : param;
+    field $params        : param = [];      # Array of [ $key, $expr ]
+    field $for_target    : param = undef;
+    field $for_alias     : param = undef;
+
+    method render ($context) {
+        my $fs = $context->file_system;
+        die "Liquid Error: No FileSystem configured to render partial '$template_name'\n" unless defined $fs;
+        my $partial = $fs->get_template($template_name);
+
+        # Base assigns for the child (isolated scope)
+        my %base_child_assigns;
+        for my $pair (@$params) {
+            my ( $key, $expr ) = @$pair;
+            $base_child_assigns{$key} = $context->resolve($expr);
+        }
+
+        # Render as collection loop if "for <collection> as <alias>" was specified
+        if ( defined $for_target ) {
+            my $val    = $context->resolve($for_target);
+            my @items  = ( defined $val && ref $val eq 'ARRAY' ) ? @$val : ();
+            my $length = scalar @items;
+            my $output = '';
+            for ( my $i = 0; $i < $length; $i++ ) {
+                my %iteration_assigns = %base_child_assigns;
+                $iteration_assigns{$for_alias} = $items[$i];
+                $iteration_assigns{forloop} = {
+                    name   => "$for_alias-$for_target",
+                    length => $length,
+                    index  => $i + 1,
+                    index0 => $i,
+                    first  => ( $i == 0       ? true : false ),
+                    last   => ( $i == $#items ? true : false )
+                };
+                my $child_context = $context->new_isolated_child( \%iteration_assigns );
+                $output .= $partial->render_with_context($child_context);
+            }
+            return $output;
+        }
+
+        # Standard single isolated partial render
+        my $child_context = $context->new_isolated_child( \%base_child_assigns );
+        return $partial->render_with_context($child_context);
+    }
+}
+
+class Template::Liquid {
     field $nodes : param = [];
 
     sub parse ( $class, $source ) {
@@ -201,21 +237,15 @@ class Template::Liquid v2.0.0 {
             # Tags: {% ... %}
             elsif ( $token =~ /^\{%-?\s*(.*?)\s*-?\%\}$/s ) {
                 my $tag_body = $1;
-
-                # {% assign var = expr %}
                 if ( $tag_body =~ /^assign\s+(\w+)\s*=\s*(.*)$/s ) {
                     push @nodes, Template::Liquid::Node::Assign->new( var_name => $1, expression => Template::Liquid::Expression->new( raw => $2 ) );
                 }
-
-                # {% capture var_name %} ... {% endcapture %}
                 elsif ( $tag_body =~ /^capture\s+(\w+)$/ ) {
                     my $var_name = $1;
                     my $body     = $class->parse_node_list( $tokens_ref, qr/^\{%-?\s*endcapture\b/ );
-                    shift @$tokens_ref if @$tokens_ref;    # Consume {% endcapture %}
+                    shift @$tokens_ref if @$tokens_ref;
                     push @nodes, Template::Liquid::Node::Capture->new( var_name => $var_name, body => $body );
                 }
-
-                # {% raw %} ... {% endraw %}
                 elsif ( $tag_body =~ /^raw$/ ) {
                     my $raw_content = '';
                     while (@$tokens_ref) {
@@ -225,20 +255,15 @@ class Template::Liquid v2.0.0 {
                     }
                     push @nodes, Template::Liquid::Node::Text->new( text => $raw_content );
                 }
-                # {% echo expr %}
                 elsif ( $tag_body =~ /^echo\s+(.*)$/s ) {
                     push @nodes, Template::Liquid::Node::Variable->new( expression => Template::Liquid::Expression->new( raw => $1 ) );
                 }
-
-                # {% break %} and {% continue %}
                 elsif ( $tag_body =~ /^break$/ ) {
                     push @nodes, Template::Liquid::Node::Break->new;
                 }
                 elsif ( $tag_body =~ /^continue$/ ) {
                     push @nodes, Template::Liquid::Node::Continue->new;
                 }
-
-                # {% comment %} ... {% endcomment %}
                 elsif ( $tag_body =~ /^comment\b/ ) {
                     while (@$tokens_ref) {
                         my $next = shift @$tokens_ref;
@@ -246,7 +271,30 @@ class Template::Liquid v2.0.0 {
                     }
                 }
 
-                # {% if condition %} or {% unless condition %}
+                # {% render "partial_name" [for collection as alias] [, key: expr, ...] %}
+                elsif ( $tag_body =~ /^render\s+("[^"]+"|'[^']+'|[\w\-\/\.]+)(?:\s+(.*))?$/s ) {
+                    my ( $template_name, $rest ) = ( $1 =~ s/^['"]|['"]$//gr, $2 // '' );
+                    my ( $for_target,    $for_alias );
+                    if ( $rest =~ s/\bfor\s+([^\s,]+)\s+as\s+(\w+)\b// ) {
+                        ( $for_target, $for_alias ) = ( $1, $2 );
+                    }
+                    my @params;
+                    $rest =~ s/^[,\s]+|[,\s]+$//g;
+                    if ( length $rest ) {
+                        for my $pair ( Template::Liquid::Utility::split_outside_quotes( ',', $rest ) ) {
+                            if ( $pair =~ /^(\w+)\s*:\s*(.*)$/ ) {
+                                push @params, [ $1, $2 ];
+                            }
+                        }
+                    }
+                    push @nodes,
+                        Template::Liquid::Node::Render->new(
+                        template_name => $template_name,
+                        params        => \@params,
+                        for_target    => $for_target,
+                        for_alias     => $for_alias
+                        );
+                }
                 elsif ( $tag_body =~ /^(if|unless)\s+(.*)$/s ) {
                     my ( $type, $condition_str ) = ( $1, $2 );
                     my $end_tag = "end$type";
@@ -279,8 +327,6 @@ class Template::Liquid v2.0.0 {
                     }
                     push @nodes, Template::Liquid::Node::If->new( branches => \@branches, else_body => $else_body );
                 }
-
-                # {% for item in collection [reversed] [limit:n] [offset:n] %}
                 elsif ( $tag_body =~ /^for\s+(\w+)\s+in\s+(\([^)]+\)|[^\s]+)(?:\s+(.*))?$/s ) {
                     my ( $item_name, $collection, $modifiers ) = ( $1, $2, $3 // '' );
                     my $reversed    = $modifiers =~ /\breversed\b/         ? true : false;
@@ -293,7 +339,7 @@ class Template::Liquid v2.0.0 {
                         my $boundary = shift @$tokens_ref;
                         if ( $boundary =~ /^\{%-?\s*else\s*-?\%\}$/ ) {
                             $else_body = $class->parse_node_list( $tokens_ref, qr/^\{%-?\s*endfor\b/ );
-                            shift @$tokens_ref if @$tokens_ref;    # Consume endfor
+                            shift @$tokens_ref if @$tokens_ref;
                         }
                     }
                     push @nodes,
@@ -312,33 +358,67 @@ class Template::Liquid v2.0.0 {
                 }
             }
 
-            # Static Text
+            # 3. Static Text
             else {
-                push @nodes, Template::Liquid::Node::Text->new( text => $token );
+                if ( length $token ) {
+                    push @nodes, Template::Liquid::Node::Text->new( text => $token );
+                }
             }
         }
         return \@nodes;
     }
 
-    method render (%assigns) {
-        my $context = Template::Liquid::Context->new( scopes => [ \%assigns ] );
+    method render_with_context ($context) {
         return join '', map { $_->render($context) } @$nodes;
     }
-} package Template::Liquid::InvertedCondition {
+
+    method render (%assigns) {
+        my $fs      = delete $assigns{file_system};
+        my $context = Template::Liquid::Context->new( scopes => [ \%assigns ], file_system => $fs );
+        return $self->render_with_context($context);
+    }
+}
+
+package Template::Liquid::InvertedCondition {
     sub evaluate ( $self, $context ) { $self->{eval_sub}->($context) }
 }
-my $template = Template::Liquid->parse(<<~'END');
-    === Example 1: {% capture %} ===
-    {%- capture announcement -%}
-      Attention, {{ user.name | upcase }}! You have
-      {%- if count > 1 %} multiple alerts{% else %} one alert{% endif -%}.
-    {%- endcapture -%}
-    Result: {{ announcement }}
+my $fs = Template::Liquid::FileSystem::Memory->new(
+    templates => {
 
-    === Example 2: {% raw %} ===
-    {% raw %}
-      In Vue or Mustache templates, expressions look like {{ user.name }}.
-      Even control tags like {% if admin %} are rendered verbatim!
-    {% endraw %}
-    END
-print $template->render( user => { name => 'Alice' }, count => 3 );
+        # Partial to test isolation:
+        'sub_card' => <<~'PARTIAL',
+        [Inside sub_card]
+        - Explicitly passed: {{ passed_param }}
+        - Parent secret (inward leak check): {{ parent_secret | default: "(BLOCKED - ISOLATED)" }}
+        - Shared variable inside: {{ shared_var }}
+        {% assign sub_local = "I am a sub-local variable" %}
+        {% assign shared_var = "MUTATED_INSIDE_SUB" %}
+        - Mutated shared_var inside sub: {{ shared_var }}
+        PARTIAL
+
+        # Partial to test collection loops:
+        'user_badge' => <<~'PARTIAL'
+        [Badge: {{ user_info.name | upcase }} ({{ user_info.role }}) - #{{ forloop.index }}]
+        PARTIAL
+    }
+);
+my $parent_template = Template::Liquid->parse(<<~'MAIN');
+    === SECTION 1: PROVING SCOPE ISOLATION ===
+    {% assign parent_secret = "TOP_SECRET_PARENT_DATA" %}
+    {% assign shared_var = "ORIGINAL_PARENT_VALUE" %}
+
+    1. Before render:
+       shared_var in parent = {{ shared_var }}
+
+    2. Invoking {% render "sub_card" %} with passed_param and shared_var:
+    {%- render "sub_card", passed_param: "HELLO_FROM_PARENT", shared_var: "NEW_INITIAL_FOR_SUB" %}
+
+    3. After render verification in parent:
+       shared_var in parent (mutation leak check) = {{ shared_var }}
+       sub_local in parent (outward leak check)  = {{ sub_local | default: "(BLOCKED - NO LEAKAGE)" }}
+
+    === SECTION 2: PROVING COLLECTION RENDERING ===
+    Users:
+    {%- render "user_badge" for team as user_info %}
+    MAIN
+print $parent_template->render( file_system => $fs, team => [ { name => 'Alice', role => 'Lead' }, { name => 'Bob', role => 'Dev' } ] );

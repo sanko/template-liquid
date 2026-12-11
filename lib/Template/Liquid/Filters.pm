@@ -1,6 +1,6 @@
 use v5.40;
 #
-package Template::Liquid::Filters {
+package Template::Liquid::Filters v2.0.0 {
     our %FILTERS = (
         upcase     => sub ( $val, @ ) { uc( $val // '' ) },
         downcase   => sub ( $val, @ ) { lc( $val // '' ) },

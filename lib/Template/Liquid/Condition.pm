@@ -7,12 +7,8 @@ class Template::Liquid::Condition v2.0.0 {
     method evaluate ($context) {
         my $str = $raw;
         $str =~ s/^\s+|\s+$//g;
-
-        # Split on ' or '
         my @or_clauses = split /\s+\bor\b\s+/, $str;
         for my $or_clause (@or_clauses) {
-
-            # Split on ' and '
             my @and_clauses = split /\s+\band\b\s+/, $or_clause;
             my $and_result  = true;
             for my $clause (@and_clauses) {
@@ -28,14 +24,10 @@ class Template::Liquid::Condition v2.0.0 {
 
     method eval_clause ( $clause, $context ) {
         $clause =~ s/^\s+|\s+$//g;
-
-        # Match: left_expr [op right_expr]
         if ( $clause =~ /^(.*?)\s*(==|!=|<>|<=|>=|<|>|\bcontains\b)\s*(.*)$/s ) {
             my ( $left_expr, $op, $right_expr ) = ( $1, $2, $3 );
             my $left  = $context->resolve($left_expr);
             my $right = $context->resolve($right_expr);
-
-            # Handle 'empty' and 'blank' keywords
             if ( $right_expr eq 'empty' || $right_expr eq 'blank' ) {
                 my $is_empty = !defined($left) || ( ref $left eq 'ARRAY' && !@$left ) || ( ref $left eq 'HASH' && !keys %$left ) || ( "$left" eq '' );
                 my $is_blank = $is_empty || ( "$left" =~ /^\s*$/ );
@@ -65,8 +57,6 @@ class Template::Liquid::Condition v2.0.0 {
                 }
                 return $op eq '==' ? $equal : !$equal;
             }
-
-            # Relational comparisons (<, <=, >, >=)
             $left  //= 0;
             $right //= 0;
             return $left < $right  if $op eq '<';
@@ -74,8 +64,6 @@ class Template::Liquid::Condition v2.0.0 {
             return $left > $right  if $op eq '>';
             return $left >= $right if $op eq '>=';
         }
-
-        # Bare truthiness check: {% if user %}
         my $val = $context->resolve($clause);
         return Template::Liquid::Utility::is_truthy($val);
     }

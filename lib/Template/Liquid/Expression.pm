@@ -5,7 +5,6 @@ class Template::Liquid::Expression v2.0.0 {
     field $raw : param = '';
     field $root_expr;
     field @filter_chain;
-    #
     ADJUST {
         my @pipeline = Template::Liquid::Utility::split_outside_quotes( '|', $raw );
         $root_expr = shift @pipeline // '';
@@ -13,7 +12,9 @@ class Template::Liquid::Expression v2.0.0 {
             if ( $segment =~ /^(\w+)(?:\s*:\s*(.*))?$/s ) {
                 my ( $name, $args_raw ) = ( $1, $2 // '' );
                 my @args;
-                @args = Template::Liquid::Utility::split_outside_quotes( ',', $args_raw ) if length $args_raw;
+                if ( length $args_raw ) {
+                    @args = Template::Liquid::Utility::split_outside_quotes( ',', $args_raw );
+                }
                 push @filter_chain, { name => $name, args => \@args };
             }
         }

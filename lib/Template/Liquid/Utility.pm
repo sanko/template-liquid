@@ -14,13 +14,10 @@ package Template::Liquid::Utility v2.0.0 {
         return grep {length} split $Tokenizer, $template;
     }
 
-    # Applies {{- -}} and {%- -%} trimming while respecting {% raw %} boundaries
     sub trim_whitespace ($tokens_ref) {
         my $in_raw = false;
         for ( my $i = 0; $i < @$tokens_ref; $i++ ) {
             my $tok = $tokens_ref->[$i];
-
-            # Detect raw / endraw transitions
             if ( $tok =~ /^\{%-?\s*raw\s*-?\%\}$/ ) {
                 $in_raw = true;
             }
@@ -29,18 +26,12 @@ package Template::Liquid::Utility v2.0.0 {
             }
             my $is_tag = ( $tok =~ /^(?:\{\{|\{%)/ );
             next unless $is_tag;
-
-            # Skip trim detection for any tokens enclosed within {% raw %}
             next if $in_raw && $tok !~ /^\{%-?\s*raw\s*-?\%\}$/ && $tok !~ /^\{%-?\s*endraw\s*-?\%\}$/;
-
-            # Leading trim marker: {{- or {%-
             if ( $tok =~ /^(?:\{\{-|\{%-)/ ) {
                 if ( $i > 0 && $tokens_ref->[ $i - 1 ] !~ /^(?:\{\{|\{%)/ ) {
                     $tokens_ref->[ $i - 1 ] =~ s/\s+$//s;
                 }
             }
-
-            # Trailing trim marker: -}} or -%}
             if ( $tok =~ /(?:-\}\}|-%\})$/ ) {
                 if ( $i < $#$tokens_ref && $tokens_ref->[ $i + 1 ] !~ /^(?:\{\{|\{%)/ ) {
                     $tokens_ref->[ $i + 1 ] =~ s/^\s+//s;
@@ -49,7 +40,6 @@ package Template::Liquid::Utility v2.0.0 {
         }
     }
 
-    # Splits string by delimiter only when delimiter is outside "..." or '...'
     sub split_outside_quotes ( $delimiter, $str ) {
         my @parts;
         my $current  = '';
@@ -60,7 +50,9 @@ package Template::Liquid::Utility v2.0.0 {
             my $prev = $i > 0 ? substr( $str, $i - 1, 1 ) : '';
             if ($in_quote) {
                 $current .= $char;
-                $in_quote = '' if $char eq $in_quote && $prev ne '\\';
+                if ( $char eq $in_quote && $prev ne '\\' ) {
+                    $in_quote = '';
+                }
             }
             elsif ( $char eq '"' || $char eq "'" ) {
                 $in_quote = $char;
@@ -78,7 +70,6 @@ package Template::Liquid::Utility v2.0.0 {
         return map {s/^\s+|\s+$//gr} @parts;
     }
 
-    # Liquid truthiness: ONLY undef and false are falsy. 0 and "" are truthy.
     sub is_truthy ($val) {
         return false unless defined $val;
         return false if builtin::is_bool($val) && !$val;
@@ -86,4 +77,4 @@ package Template::Liquid::Utility v2.0.0 {
     }
 };
 #
-1
+1;
