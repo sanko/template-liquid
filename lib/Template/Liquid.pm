@@ -16,6 +16,25 @@ package Template::Liquid::Control::Continue {
     sub new ($class) { bless {}, $class }
 }
 
+class Template::Liquid::Exception::Syntax {
+    field $message : param : reader;
+    field $line    : param : reader = undef;
+    field $col     : param : reader = undef;
+
+    method to_string () {
+        my $loc = ( defined $line && defined $col ) ? " at line $line, column $col" : "";
+        return "Liquid Syntax Error: $message$loc\n";
+    }
+}
+
+class Template::Liquid::Exception::Runtime {
+    field $message : param : reader;
+
+    method to_string () {
+        return "Liquid Runtime Error: $message\n";
+    }
+}
+
 class Template::Liquid::Node::Text {
     field $text : param = '';
     method render ($context) {$text}
