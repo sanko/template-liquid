@@ -366,6 +366,36 @@ class Template::Liquid {
                         for_alias     => $for_alias
                         );
                 }
+                # {% case target %}
+                elsif ( $tag_body =~ /^case\s+(.*)$/s ) {
+                    my $target_expr   = Template::Liquid::Expression->new( raw => $1 );
+                    my $case_boundary = qr/^\{%-?\s*(when\b|else\b|endcase\b)/;
+
+                    # Discard any leading text/whitespace between {% case %} and the first {% when %}
+                    $class->parse_node_list( $tokens_ref, $case_boundary );
+                    my @branches;
+                    my $else_body = [];
+                    while (@$tokens_ref) {
+                        my $boundary_token = shift @$tokens_ref;
+                        if ( $boundary_token =~ /^\{%-?\s*when\s+(.*?)\s*-?\%\}$/s ) {
+                            my @val_exprs;
+                            for my $raw_val ( Template::Liquid::Utility::split_outside_quotes( ',', $1 ) ) {
+                                push @val_exprs, Template::Liquid::Expression->new( raw => $raw_val );
+                            }
+                            my $branch_body = $class->parse_node_list( $tokens_ref, $case_boundary );
+                            push @branches, { values => \@val_exprs, body => $branch_body };
+                        }
+                        elsif ( $boundary_token =~ /^\{%-?\s*else\s*-?\%\}$/ ) {
+                            $else_body = $class->parse_node_list( $tokens_ref, qr/^\{%-?\s*endcase\b/ );
+                            shift @$tokens_ref if @$tokens_ref;    # Consume endcase
+                            last;
+                        }
+                        elsif ( $boundary_token =~ /^\{%-?\s*endcase\s*-?\%\}$/ ) {
+                            last;
+                        }
+                    }
+                    push @nodes, Template::Liquid::Node::Case->new( target_expr => $target_expr, branches => \@branches, else_body => $else_body );
+                }
                 elsif ( $tag_body =~ /^(if|unless)\s+(.*)$/s ) {
                     my ( $type, $condition_str ) = ( $1, $2 );
                     my $end_tag = "end$type";
@@ -453,43 +483,55 @@ class Template::Liquid {
 package Template::Liquid::InvertedCondition {
     sub evaluate ( $self, $context ) { $self->{eval_sub}->($context) }
 }
-my $fs = Template::Liquid::FileSystem::Memory->new(
-    templates => {
 
-        # Partial to test isolation:
-        'sub_card' => <<~'PARTIAL',
-        [Inside sub_card]
-        - Explicitly passed: {{ passed_param }}
-        - Parent secret (inward leak check): {{ parent_secret | default: "(BLOCKED - ISOLATED)" }}
-        - Shared variable inside: {{ shared_var }}
-        {% assign sub_local = "I am a sub-local variable" %}
-        {% assign shared_var = "MUTATED_INSIDE_SUB" %}
-        - Mutated shared_var inside sub: {{ shared_var }}
-        PARTIAL
+# -------------------------------------------------------------------------
+# VERIFICATION & EXAMPLES
+# -------------------------------------------------------------------------
+my $template = Template::Liquid->parse(<<~'MAIN');
+    === 1. CASE / WHEN STATEMENTS ===
+    Food 1 (cake):
+    {%- case snack1 %}
+      {% when "cake" %}
+        - Found a cake!
+      {% when "cookie", "biscuit" %}
+        - Found a biscuit/cookie!
+      {% else %}
+        - Other food!
+    {%- endcase %}
 
-        # Partial to test collection loops:
-        'user_badge' => <<~'PARTIAL'
-        [Badge: {{ user_info.name | upcase }} ({{ user_info.role }}) - #{{ forloop.index }}]
-        PARTIAL
-    }
-);
-my $parent_template = Template::Liquid->parse(<<~'MAIN');
-    === SECTION 1: PROVING SCOPE ISOLATION ===
-    {% assign parent_secret = "TOP_SECRET_PARENT_DATA" %}
-    {% assign shared_var = "ORIGINAL_PARENT_VALUE" %}
+    Food 2 (biscuit - multi-match branch):
+    {%- case snack2 %}
+      {% when "cake" %}
+        - Found a cake!
+      {% when "cookie", "biscuit" %}
+        - Found a biscuit/cookie!
+      {% else %}
+        - Other food!
+    {%- endcase %}
 
-    1. Before render:
-       shared_var in parent = {{ shared_var }}
+    Food 3 (apple - fallback to else):
+    {%- case snack3 %}
+      {% when "cake" %}
+        - Found a cake!
+      {% when "cookie", "biscuit" %}
+        - Found a biscuit/cookie!
+      {% else %}
+        - Other food!
+    {%- endcase %}
 
-    2. Invoking {% render "sub_card" %} with passed_param and shared_var:
-    {%- render "sub_card", passed_param: "HELLO_FROM_PARENT", shared_var: "NEW_INITIAL_FOR_SUB" %}
+    === 2. CYCLE TAG ===
+    Default cycle:
+    {%- for i in (1..4) %}
+      Row {{ i }}: {% cycle 'odd', 'even' %}
+    {%- endfor %}
 
-    3. After render verification in parent:
-       shared_var in parent (mutation leak check) = {{ shared_var }}
-       sub_local in parent (outward leak check)  = {{ sub_local | default: "(BLOCKED - NO LEAKAGE)" }}
+    Named cycle group:
+    {%- for item in items %}
+      {{ item }} color: {% cycle 'colors': 'red', 'green', 'blue' %}
+    {%- endfor %}
 
-    === SECTION 2: PROVING COLLECTION RENDERING ===
-    Users:
-    {%- render "user_badge" for team as user_info %}
+    === 3. INCREMENT & DECREMENT ===
+    Increment counter: {% increment counter %}, {% increment counter %}, {% increment counter %}
+    Decrement counter: {% decrement counter %}, {% decrement counter %}, {% decrement counter %}
     MAIN
-print $parent_template->render( file_system => $fs, team => [ { name => 'Alice', role => 'Lead' }, { name => 'Bob', role => 'Dev' } ] );
+print $template->render( snack1 => 'cake', snack2 => 'biscuit', snack3 => 'apple', items => [ 'Apple', 'Banana', 'Cherry', 'Date' ] );
