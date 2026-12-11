@@ -103,6 +103,34 @@ class Template::Liquid::Node::If {
     }
 }
 
+class Template::Liquid::Node::Case {
+    field $target_expr : param;
+    field $branches    : param = [];    # Array of { values => [ Expr, ... ], body => [ Node, ... ] }
+    field $else_body   : param = [];
+
+    method render ($context) {
+        my $target_val = $target_expr->evaluate($context);
+        for my $branch (@$branches) {
+            for my $val_expr ( @{ $branch->{values} } ) {
+                my $match_val = $val_expr->evaluate($context);
+                my $matched   = false;
+                if ( defined $target_val && defined $match_val ) {
+                    $matched = ( "$target_val" eq "$match_val" );
+                }
+                elsif ( !defined $target_val && !defined $match_val ) {
+                    $matched = true;
+                }
+                if ($matched) {
+                    return join '', map { $_->render($context) } $branch->{body}->@*;
+                }
+            }
+        }
+        if (@$else_body) {
+            return join '', map { $_->render($context) } @$else_body;
+        }
+        return '';
+    }
+}
 class Template::Liquid::Node::For {
     field $item_name   : param;
     field $collection  : param;
