@@ -297,6 +297,24 @@ class Template::Liquid {
                     shift @$tokens_ref if @$tokens_ref;
                     push @nodes, Template::Liquid::Node::Capture->new( var_name => $var_name, body => $body );
                 }
+                elsif ( $tag_body =~ /^increment\s+(\w+)$/ ) {
+                    push @nodes, Template::Liquid::Node::Increment->new( var_name => $1 );
+                }
+                elsif ( $tag_body =~ /^decrement\s+(\w+)$/ ) {
+                    push @nodes, Template::Liquid::Node::Decrement->new( var_name => $1 );
+                }
+
+                # {% cycle [group:] item1, item2, ... %}
+                elsif ( $tag_body =~ /^cycle\s+(?:("[^"]+"|'[^']+'|[\w\-]+)\s*:\s*)?(.*)$/s ) {
+                    my $group_raw  = $1;
+                    my $items_raw  = $2;
+                    my $group_expr = defined $group_raw ? Template::Liquid::Expression->new( raw => $group_raw ) : undef;
+                    my @items;
+                    for my $val_str ( Template::Liquid::Utility::split_outside_quotes( ',', $items_raw ) ) {
+                        push @items, Template::Liquid::Expression->new( raw => $val_str );
+                    }
+                    push @nodes, Template::Liquid::Node::Cycle->new( group_expr => $group_expr, items => \@items );
+                }
                 elsif ( $tag_body =~ /^raw$/ ) {
                     my $raw_content = '';
                     while (@$tokens_ref) {
