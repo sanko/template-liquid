@@ -2,7 +2,7 @@ use v5.40;
 use experimental qw[class];
 #
 class Template::Liquid::Expression v2.0.0 {
-    field $raw : param = '';
+    field $raw : param : reader = '';
     field $root_expr;
     field @filter_chain;
     ADJUST {
